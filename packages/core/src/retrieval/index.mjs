@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
-import { atomicWriteFileSync } from '../util/index.mjs';
+import { atomicWriteFileSync, ensurePrivateDirSync, tightenPathSync } from '../util/index.mjs';
 
 const weights = [4, 3, 2, 1];
 const stops = new Set(
@@ -1207,7 +1207,7 @@ function update(base, walk, excluded, nowIso) {
   return { index, files, skipped: skipped.concat(unreadable), pages: reused === 0 ? reads : null };
 }
 export function createSearcher(options) {
-  const { vaultDir, stateDir, adoptFrom, now, atomicWriter = atomicWriteFileSync, exclude } = options || {};
+  const { vaultDir, stateDir, adoptFrom, stateRoot, now, atomicWriter = atomicWriteFileSync, exclude } = options || {};
   if (typeof vaultDir !== 'string' || typeof stateDir !== 'string')
     fail('E_INVALID_INPUT', 'Expected vault and state directories');
   if (exclude !== undefined && (!Array.isArray(exclude) || exclude.some((p) => typeof p !== 'string' || !p)))
@@ -1219,6 +1219,7 @@ export function createSearcher(options) {
   const cache = path.join(stateDir, 'retrieval-index.json');
   let state = null;
   let adoptionTried = false;
+  const ensureState = () => ensurePrivateDirSync(stateDir, { root: stateRoot ?? adoptFrom });
   function moveRootCache(source) {
     try {
       fs.linkSync(source, cache);
@@ -1252,11 +1253,16 @@ export function createSearcher(options) {
     }
     if (!isPlainObject(data) || data.key !== walk.key) return null;
     try {
-      fs.mkdirSync(stateDir, { recursive: true });
+      ensureState();
     } catch {
       return null;
     }
-    return moveRootCache(source) ? data : null;
+    if (!moveRootCache(source)) return null;
+    try {
+      tightenPathSync(cache, 'file');
+      // eslint-disable-next-line no-empty
+    } catch {}
+    return data;
   }
   function readCache(walk) {
     let data;
@@ -1271,10 +1277,12 @@ export function createSearcher(options) {
     const paths = data.key === walk.key ? new Set(walk.entries.map((entry) => entry.rel)) : null;
     return decodeCache(data, rules, paths);
   }
+  const rootLayout = typeof adoptFrom === 'string' && path.resolve(adoptFrom) === path.resolve(stateDir);
   function persist(next) {
+    if (rootLayout) return;
     try {
-      fs.mkdirSync(stateDir, { recursive: true });
-      atomicWriter(cache, cacheText(next.key, next.index, next.skipped, next.files));
+      ensureState();
+      atomicWriter(cache, cacheText(next.key, next.index, next.skipped, next.files), { mode: 0o600 });
       // eslint-disable-next-line no-empty
     } catch {}
   }

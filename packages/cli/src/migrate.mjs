@@ -55,16 +55,16 @@ async function realDestination(path) {
 
 async function initScaffoldTemplates() {
   const entries = [
-    ['wiki/index.md', new URL('../../../templates/vault/index.md', import.meta.url)],
-    ['wiki/log.md', new URL('../../../templates/vault/log.md', import.meta.url)],
-    ['planning/backlog.md', new URL('../../../templates/vault/backlog.md', import.meta.url)],
+    ['wiki/index.md', core.templatePath('vault/index.md')],
+    ['wiki/log.md', core.templatePath('vault/log.md')],
+    ['planning/backlog.md', core.templatePath('vault/backlog.md')],
   ];
   const files = new Map(
     /** @type {Array<[string, Buffer]>} */ (
       await Promise.all(entries.map(async ([path, url]) => [path, await readFile(url)]))
     )
   );
-  const policy = await readFile(new URL('../../../templates/policy/AGENTS.md', import.meta.url), 'utf8');
+  const policy = await readFile(core.templatePath('policy/AGENTS.md'), 'utf8');
   files.set('AGENTS.md', Buffer.from(core.managedPolicyBlock(policy)));
   const standard = core.standardFromConfig(core.defaultConfig('lite'));
   files.set('.brainatlas/standard.json', Buffer.from(`${JSON.stringify(standard, null, 2)}\n`));
@@ -168,9 +168,9 @@ async function scanTree(root, relRoot, record, skipped) {
 }
 
 async function templateFor(name) {
-  if (name === 'AGENTS.md') return readFile(new URL('../../../templates/policy/AGENTS.md', import.meta.url));
+  if (name === 'AGENTS.md') return readFile(core.templatePath('policy/AGENTS.md'));
   try {
-    return await readFile(new URL(`../../../templates/agent-pointers/${name}`, import.meta.url));
+    return await readFile(core.templatePath(`agent-pointers/${name}`));
   } catch (cause) {
     if (cause.code === 'ENOENT') return null;
     throw cause;

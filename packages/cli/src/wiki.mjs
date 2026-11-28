@@ -9,6 +9,8 @@ const WRITE_SUBCOMMANDS = new Set(
   WIKI_OPERATIONS.filter(({ kind }) => kind === 'write').map(({ cli }) => cli.split(' ')[1])
 );
 
+const listWords = (items) => `${items.slice(0, -1).join(', ')} or ${items.at(-1)}`;
+
 const ALLOWED_OPTIONS = {
   query: new Set(['--limit', '--compact', '--provenance']),
   read: new Set(['--anchor', '--max-chars']),
@@ -110,8 +112,8 @@ export function parseWikiArguments(argv) {
     pathArgument(sub, positional);
   } else if (sub === 'create') {
     if (positional.length < 2) throw failure('E_ARGUMENT', 'wiki create requires a type and a page name.');
-    if (!['entity', 'concept', 'source', 'summary', 'query'].includes(positional[0]))
-      throw failure('E_ARGUMENT', 'wiki create type must be entity, concept, source, summary or query.');
+    if (!core.PAGE_TYPES.includes(positional[0]))
+      throw failure('E_ARGUMENT', `wiki create type must be ${listWords(core.PAGE_TYPES)}.`);
   } else if (positional.length) {
     throw failure('E_ARGUMENT', `wiki ${sub} accepts no positional arguments.`);
   }

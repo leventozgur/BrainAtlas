@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultConfig, resolvePaths } from '../../packages/core/src/index.mjs';
@@ -99,9 +99,24 @@ test('update refreshes adapters only after a successful switch, never with --pla
   assert.equal(planned.status, 0, planned.stderr);
   assert.equal(JSON.parse(planned.stdout).adapters, undefined);
 
+  const servers = join(paths.stateDir, 'servers');
+  await mkdir(servers, { recursive: true });
+  const startedAt = new Date(Date.now() - process.uptime() * 1000 + 1000).toISOString();
+  const record = { pid: process.pid, version: '0.1.0-ba90.1', release: '0.1.0-ba90.1', startedAt };
+  await writeFile(join(servers, `${process.pid}.json`), JSON.stringify(record));
+  await writeFile(join(servers, '999999999.json'), JSON.stringify({ ...record, pid: 999999999 }));
+
   const updated = run('update', '--from', v2);
   assert.equal(updated.status, 0, updated.stderr);
-  assert.deepEqual(JSON.parse(updated.stdout).adapters, { refreshed: [], skipped: [] });
+  const result = JSON.parse(updated.stdout);
+  assert.deepEqual(result.adapters, { refreshed: [], skipped: [] });
+  assert.equal(result.staleServers.length, 1);
+  assert.equal(result.staleServers[0].code, 'stale-mcp-server');
+  assert.equal(result.staleServers[0].count, 1);
+  assert.deepEqual(result.staleServers[0].versions, ['0.1.0-ba90.1']);
+  assert.match(result.warnings[0], /^stale-mcp-server: 1 BrainAtlas MCP server still runs 0\.1\.0-ba90\.1/);
+  assert.match(result.warnings[0], /restart the agent sessions that use BrainAtlas/);
+  assert.ok(!(await readdir(servers)).includes('999999999.json'));
 });
 
 test('update still succeeds when the new release refresh exits non-zero or returns bad JSON', async (t) => {

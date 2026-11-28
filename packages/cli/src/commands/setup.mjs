@@ -41,10 +41,10 @@ async function initializeVault(vaultPath) {
       await mkdir(directory, { recursive: true });
     }
     const files = [
-      ['wiki/index.md', new URL('../../../../templates/vault/index.md', import.meta.url)],
-      ['wiki/log.md', new URL('../../../../templates/vault/log.md', import.meta.url)],
-      ['planning/backlog.md', new URL('../../../../templates/vault/backlog.md', import.meta.url)],
-      ['AGENTS.md', new URL('../../../../templates/policy/AGENTS.md', import.meta.url)],
+      ['wiki/index.md', core.templatePath('vault/index.md')],
+      ['wiki/log.md', core.templatePath('vault/log.md')],
+      ['planning/backlog.md', core.templatePath('vault/backlog.md')],
+      ['AGENTS.md', core.templatePath('policy/AGENTS.md')],
     ];
     for (const [relativePath, templateUrl] of files) {
       const file = await core.resolveSafePath(base, relativePath);

@@ -1,6 +1,6 @@
 {
   "name": "brainatlas-monorepo",
-  "version": "0.1.0-rc.21",
+  "version": "0.1.0-rc.22",
   "private": true,
   "description": "BrainAtlas — evidence-first memory for coding agents",
   "type": "module",
@@ -35,6 +35,7 @@
     "guard": "node scripts/guard.mjs",
     "build:release": "node release/build-release.mjs",
     "release:verify": "node scripts/release-verify.mjs",
+    "smoke:installed": "node scripts/installed-smoke.mjs",
     "eval": "node eval/run-eval.mjs --json"
   },
   "repository": {

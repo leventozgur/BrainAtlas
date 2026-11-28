@@ -749,7 +749,7 @@ export async function apply(planResult, ctx) {
       JSON.stringify({ file: change.file, original: current, after: change.after }),
       { overwrite: true }
     );
-    await atomicWriteFile(change.file, change.after, { mode: 0o600 });
+    await atomicWriteFile(change.file, change.after, { mode: 0o600, preserveMode: true });
   }
 }
 
@@ -833,7 +833,7 @@ export async function remove(ctx) {
   }
   for (const action of actions) {
     if (action.write === null) await unlink(action.file);
-    else await atomicWriteFile(action.file, action.write, { mode: 0o600 });
+    else await atomicWriteFile(action.file, action.write, { mode: 0o600, preserveMode: true });
   }
 }
 

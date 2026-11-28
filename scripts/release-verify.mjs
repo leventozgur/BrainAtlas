@@ -469,6 +469,22 @@ async function checkInstall(dir, version) {
   }
 }
 
+async function checkInstalledSmoke(dir, version) {
+  const result = spawnSync(
+    process.execPath,
+    [join(root, 'scripts', 'installed-smoke.mjs'), '--dir', dir, '--version', version],
+    { encoding: 'utf8', timeout: 900_000, maxBuffer: 16 * 1024 * 1024 }
+  );
+  if (result.error) return fail('installed smoke could not run');
+  if (result.status === 0) return { ok: true };
+  const failed = result.stdout
+    .split('\n')
+    .filter((line) => line.startsWith('FAIL ') && !line.includes(' installed smoke'));
+  return fail(
+    failed.length ? `${failed.length} step(s) failed, first: ${failed[0].slice(5)}` : 'installed smoke failed'
+  );
+}
+
 function installEnvironment(home, xdg) {
   const env = { HOME: home, ...xdg };
   if (process.env.PATH) env.PATH = process.env.PATH;
@@ -505,7 +521,15 @@ async function main() {
   const record = (id, result) =>
     checks.push({ id, ok: result.ok, ...(result.reason ? { reason: escape(result.reason) } : {}) });
   const skipRest = (reason) => {
-    for (const id of ['checksums', 'allowed-signers', 'signature', 'distribution', 'version', 'install'])
+    for (const id of [
+      'checksums',
+      'allowed-signers',
+      'signature',
+      'distribution',
+      'version',
+      'install',
+      'installed-smoke',
+    ])
       record(id, fail(reason));
   };
 
@@ -555,6 +579,13 @@ async function main() {
       if (!signature.ok) record('install', fail('not run'));
       else if (options.skipInstall) record('install', { ok: true, reason: 'skipped' });
       else record('install', await runCheck(() => checkInstall(dir, version), 'install could not be verified'));
+      if (!signature.ok) record('installed-smoke', fail('not run'));
+      else if (options.skipInstall) record('installed-smoke', { ok: true, reason: 'skipped' });
+      else
+        record(
+          'installed-smoke',
+          await runCheck(() => checkInstalledSmoke(dir, version), 'installed smoke could not be verified')
+        );
     } finally {
       await cleanTemp(work);
     }

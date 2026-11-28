@@ -139,3 +139,4 @@ export function restorable(prefix, suffix, original) {
 export function hasParentSegment(value, separator) {
   return typeof value === 'string' && value.split(separator || /[\\/]+/).includes('..');
 }
+export * from './owned.mjs';

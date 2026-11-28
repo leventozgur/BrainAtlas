@@ -263,6 +263,7 @@ export async function apply(planResult, ctx) {
       await mkdir(dirname(change.file), { recursive: true });
       await writeFile(backupName(change.file, ctx.now, { style: 'colon', useNowValue: false }), change.before, {
         flag: 'wx',
+        mode: 0o600,
       });
       if (change.ownership === 'json-key' && change.kind === 'modify')
         await saveOriginal(
@@ -272,7 +273,7 @@ export async function apply(planResult, ctx) {
         );
     }
     if (change.kind === 'delete') await unlink(change.file);
-    else await atomicWriteFile(change.file, change.after);
+    else await atomicWriteFile(change.file, change.after, { preserveMode: true });
   }
 }
 async function removeJsonKey(file, raw, keyName, ctx) {
@@ -375,13 +376,13 @@ export async function remove(ctx) {
     }
   }
   if (steeringAction?.kind === 'delete') await unlink(files.steering);
-  else if (steeringAction) await atomicWriteFile(files.steering, steeringAction.value);
+  else if (steeringAction) await atomicWriteFile(files.steering, steeringAction.value, { preserveMode: true });
   if (mcpAfter !== mcp) {
     if (mcpAfter === null) await unlink(files.mcp);
-    else await atomicWriteFile(files.mcp, mcpAfter);
+    else await atomicWriteFile(files.mcp, mcpAfter, { preserveMode: true });
   }
   if (hookAction?.kind === 'delete') await unlink(files.hook);
-  else if (hookAction) await atomicWriteFile(files.hook, hookAction.value);
+  else if (hookAction) await atomicWriteFile(files.hook, hookAction.value, { preserveMode: true });
   for (const file of [files.mcp, files.hook]) await clearOriginal(recordPath(ctx, file));
 }
 /** @param {object} ctx */

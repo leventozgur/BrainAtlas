@@ -82,7 +82,7 @@ test('the catalog lists every operation once with tool, shell form, kind and sum
     'wiki lint',
     'wiki write <path>',
     'wiki update <path>',
-    'wiki create <entity|concept> <name>',
+    'wiki create <entity|concept|source|summary|query> <name...>',
     'wiki link <path>',
     'wiki reindex',
     'plan list',

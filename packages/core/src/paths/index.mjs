@@ -73,3 +73,7 @@ export function packageRootFromUrl(fileUrl) {
   if (cut < 0) throw bad('no package directory in the path');
   return segs.slice(0, cut).join(sep) || sep;
 }
+
+export function templatePath(...parts) {
+  return join(packageRootFromUrl(import.meta.url), 'templates', ...parts);
+}

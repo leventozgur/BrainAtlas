@@ -459,7 +459,7 @@ export async function apply(planResult, ctx) {
   for (const c of planResult.changes) {
     await saveState(ctx, c);
     if (c.before !== null) await writeFile(backupName(c.file, ctx.now), c.before, { flag: 'wx', mode: 0o600 });
-    await atomicWriteFile(c.file, c.after, { mode: 0o600 });
+    await atomicWriteFile(c.file, c.after, { mode: 0o600, preserveMode: true });
     const s = await state(ctx, c.file),
       rec = JSON.parse(await readOriginal(s.record));
     rec.expected = c.after;
@@ -572,7 +572,7 @@ export async function remove(ctx) {
   }
   for (const a of actions) {
     if (a.value === null) await unlink(a.file);
-    else if (a.value !== undefined) await atomicWriteFile(a.file, a.value, { mode: 0o600 });
+    else if (a.value !== undefined) await atomicWriteFile(a.file, a.value, { mode: 0o600, preserveMode: true });
     if (a.cleanup) await clearOriginal(a.record);
   }
 }
