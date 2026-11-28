@@ -38,11 +38,12 @@ const SCENARIOS = [
 
 function exportTree(root, tag) {
   const dir = mkdtempSync(join(tmpdir(), `owned-seed-${tag}-`));
-  const archive = execFileSync('git', ['archive', `v0.1.0-${tag}`, 'packages', 'modules', 'vendor', 'package.json'], {
+  const archive = join(dir, 'tree.tar');
+  execFileSync('git', ['archive', '-o', archive, `v0.1.0-${tag}`, 'packages', 'modules', 'vendor', 'package.json'], {
     cwd: root,
-    maxBuffer: 256 * 1024 * 1024,
   });
-  execFileSync('tar', ['-x', '-C', dir], { input: archive });
+  execFileSync('tar', ['-xf', archive, '-C', dir]);
+  rmSync(archive);
   mkdirSync(join(dir, 'node_modules', '@brainatlas'), { recursive: true });
   for (const name of readdirSync(join(root, 'node_modules')))
     if (name !== '@brainatlas' && !name.startsWith('.'))
