@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.22 — 2026-11-28
 
 Critical fix for installed releases: page and project templates were not found.
 
