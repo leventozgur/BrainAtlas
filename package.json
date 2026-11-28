@@ -35,6 +35,7 @@
     "guard": "node scripts/guard.mjs",
     "build:release": "node release/build-release.mjs",
     "release:verify": "node scripts/release-verify.mjs",
+    "smoke:installed": "node scripts/installed-smoke.mjs",
     "eval": "node eval/run-eval.mjs --json"
   },
   "repository": {

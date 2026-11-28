@@ -88,7 +88,16 @@ test('plan lists every drift step and changes nothing', async (t) => {
   assert.equal(plan.backupDir, null);
   assert.deepEqual(
     [...new Set(kinds(plan))],
-    ['skeleton', 'standard', 'policy', 'planning-page', 'orphan-state', 'duplicate-index', 'adapter-backups']
+    [
+      'skeleton',
+      'standard',
+      'policy',
+      'planning-page',
+      'orphan-state',
+      'duplicate-index',
+      'permissions',
+      'adapter-backups',
+    ]
   );
   const report = plan.steps.find((step) => step.kind === 'adapter-backups');
   assert.deepEqual([report.path, report.detail], ['~/.claude.json', 6]);

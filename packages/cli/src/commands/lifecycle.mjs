@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import {
   defaultConfig,
   effectiveChannel,
+  ensurePrivateDir,
   lintPolicyReferences,
   loadConfig,
   readStandard,
@@ -29,6 +30,9 @@ import {
   vaultId,
   vaultStateDir,
   absoluteVaultPath,
+  pruneServers,
+  staleServerFinding,
+  formatStaleServers,
 } from '@brainatlas/core';
 import { inspectReleaseArchive, extractVerifiedRelease } from '../archive.mjs';
 import {
@@ -310,7 +314,7 @@ async function savePrevious(paths, target, env = process.env) {
   validateReleaseLink(target, false);
   const roots = managedRoots(paths, env);
   const created = await missingDirectories(paths.stateDir, env.HOME, roots);
-  await mkdir(paths.stateDir, { recursive: true });
+  await ensurePrivateDir(paths.stateDir);
   await writeFile(previousPath(paths), `${target}\n`, { mode: 0o600 });
   if (created.length) await recordCreatedDirectories(paths, created, env.HOME, roots);
 }
@@ -363,6 +367,39 @@ const HOOK_INJECTION = Object.freeze({
   'copilot-vscode': 'session-start',
 });
 const DAY_MS = 24 * 60 * 60 * 1000;
+const KIRO_HOOK_ACTION = 'use the MCP tools; the prompt hook is expected to work once kiro-cli 3.x is installed';
+
+function probeKiroVersion(env) {
+  try {
+    const result = spawnSync('kiro-cli', ['--version'], {
+      env,
+      encoding: 'utf8',
+      shell: false,
+      timeout: 3000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const match = result.status === 0 ? /(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(result.stdout)) : null;
+    return match ? { version: match[0], major: Number(match[1]) } : null;
+  } catch {
+    return null;
+  }
+}
+
+function kiroHookFinding(env) {
+  const probe = probeKiroVersion(env);
+  if (probe && probe.major >= 3) return null;
+  return {
+    code: 'kiro-hook-unsupported',
+    agent: 'kiro',
+    version: probe?.version ?? null,
+    action: KIRO_HOOK_ACTION,
+  };
+}
+
+function formatKiroHook(finding) {
+  const which = finding.version ? `kiro-cli ${finding.version}` : 'this kiro-cli (version unknown, assumed 2.x)';
+  return `kiro-hook-unsupported: automatic prompt retrieval through the Kiro hook is not supported on ${which}; the BrainAtlas MCP tools still work; ${finding.action}.`;
+}
 
 function defaultCapabilities(cfg, agent) {
   const channel = effectiveChannel(cfg, agent);
@@ -557,6 +594,41 @@ export async function doctorResult(paths, env, now = new Date()) {
       warnings.push(`Standard migration state could not be checked (${cause?.code ?? 'error'}).`);
     }
   }
+  let permissions = [];
+  try {
+    const { scanLoosePermissions, looseFindings } = await import('../standard.mjs');
+    const loose = await scanLoosePermissions({ cfg, paths, env });
+    permissions = looseFindings(loose);
+    for (const finding of permissions)
+      warnings.push(
+        `loose-permissions: ${finding.path} is ${finding.mode}, expected ${finding.expected}; ${finding.action}.`
+      );
+    if (loose.length > permissions.length)
+      warnings.push(`loose-permissions: ${loose.length - permissions.length} more entries; ${permissions[0].action}.`);
+  } catch (cause) {
+    warnings.push(`Permissions could not be checked (${cause?.code ?? 'error'}).`);
+  }
+  const hookLimitations = [];
+  if (cfg.agents?.includes('kiro')) {
+    const finding = kiroHookFinding(env);
+    if (finding) {
+      hookLimitations.push(finding);
+      warnings.push(formatKiroHook(finding));
+    }
+  }
+  const staleServers = [];
+  if (checks.release) {
+    try {
+      const installed = await installedVersion(paths);
+      const finding = staleServerFinding(paths.stateDir, installed);
+      if (finding) {
+        staleServers.push(finding);
+        warnings.push(formatStaleServers(finding, String(installed)));
+      }
+    } catch {
+      warnings.push('MCP server versions could not be checked.');
+    }
+  }
   if (checks.release && cfg.modules?.length) {
     try {
       const current = await readCurrent(paths);
@@ -620,6 +692,9 @@ export async function doctorResult(paths, env, now = new Date()) {
     conformance,
     hookActivity,
     orphanState,
+    permissions,
+    hookLimitations,
+    staleServers,
     moduleHealth,
     warnings,
   };
@@ -1064,7 +1139,16 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       await writeJsonFile(journalPath(paths), state, paths, env);
       const adapters = refreshAdapters(paths, env);
       await clearJournal(paths);
-      output({ action: 'update', version: manifest.version, profile: manifest.profile, doctor: health, adapters });
+      pruneServers(paths.stateDir);
+      const stale = staleServerFinding(paths.stateDir, manifest.version);
+      output({
+        action: 'update',
+        version: manifest.version,
+        profile: manifest.profile,
+        doctor: health,
+        adapters,
+        ...(stale ? { staleServers: [stale], warnings: [formatStaleServers(stale, manifest.version)] } : {}),
+      });
       return;
     } catch (cause) {
       const currentJournal = await readJournal(paths).catch(() => null);

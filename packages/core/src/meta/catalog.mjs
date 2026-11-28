@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+export const PAGE_TYPES = Object.freeze(['entity', 'concept', 'source', 'summary', 'query']);
+
 export const OPERATIONS = Object.freeze([
   {
     tool: 'wiki_query',
@@ -24,7 +26,7 @@ export const OPERATIONS = Object.freeze([
   { tool: 'wiki_update_page', cli: 'wiki update <path>', kind: 'write', summary: 'Update a Wiki page.' },
   {
     tool: 'wiki_create',
-    cli: 'wiki create <entity|concept> <name>',
+    cli: `wiki create <${PAGE_TYPES.join('|')}> <name...>`,
     kind: 'write',
     summary: 'Create an entity, concept, source, summary or query page from its template.',
   },

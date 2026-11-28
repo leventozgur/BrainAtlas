@@ -13,6 +13,7 @@ import {
   rename,
   rmdir,
 } from 'node:fs/promises';
+import { ensurePrivateDir } from '@brainatlas/core';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 
 const fail = (code, message, details = {}) => Object.assign(new Error(message), { code, ...details });
@@ -122,10 +123,7 @@ export async function recordManagedWrite(
     const rel = relative(dataDir, backupDir);
     if (rel.startsWith(`..${sep}`) || isAbsolute(rel))
       throw fail('E_MANIFEST_INVALID', 'Install backup path is invalid.');
-    await mkdir(backupDir, { recursive: true, mode: 0o700 });
-    const backupStat = await lstat(backupDir);
-    const owned = typeof process.getuid !== 'function' || backupStat.uid === process.getuid();
-    if (backupStat.isDirectory() && !backupStat.isSymbolicLink() && owned) await chmod(backupDir, 0o700);
+    await ensurePrivateDir(backupDir);
     backupPath = join(backupDir, `${digest(Buffer.from(file))}.before`);
     await writeFile(backupPath, before.bytes, { flag: 'wx', mode: 0o600 }).catch(async (cause) => {
       if (cause?.code !== 'EEXIST') throw cause;

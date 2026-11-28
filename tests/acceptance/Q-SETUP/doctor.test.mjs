@@ -75,11 +75,14 @@ test('doctor omits the missing-index warning while semantic is disabled and stay
       'conformance',
       'currentVersion',
       'hookActivity',
+      'hookLimitations',
       'moduleHealth',
       'modules',
       'ok',
       'orphanState',
+      'permissions',
       'profile',
+      'staleServers',
       'warnings',
     ].sort()
   );
@@ -106,11 +109,14 @@ test('doctor keeps the missing-index warning while semantic is enabled and prese
       'conformance',
       'currentVersion',
       'hookActivity',
+      'hookLimitations',
       'moduleHealth',
       'modules',
       'ok',
       'orphanState',
+      'permissions',
       'profile',
+      'staleServers',
       'warnings',
     ].sort()
   );

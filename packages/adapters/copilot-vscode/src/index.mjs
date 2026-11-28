@@ -18,6 +18,10 @@ const {
   backupName,
   managedBlock,
   hasParentSegment,
+  readOwnedSync,
+  isOwnedText,
+  recordOwned,
+  forgetOwned,
 } = adapterKit;
 
 export const id = 'copilot-vscode';
@@ -48,6 +52,15 @@ function vaultRoot(ctx) {
 function originalFile(ctx, file) {
   const root = ctx?.paths?.stateDir || resolvePaths({ platform: platform(ctx), env: ctx.env }).stateDir;
   return originalPath(root, id, file);
+}
+function stateRoot(ctx) {
+  return ctx?.paths?.stateDir || resolvePaths({ platform: platform(ctx), env: ctx.env }).stateDir;
+}
+function ownedKind(file) {
+  return file.includes('/hooks/') ? 'copilot-vscode:hook' : 'copilot-vscode:instructions';
+}
+function isOwnedFile(ctx, file, text) {
+  return isOwnedText(text, { kind: ownedKind(file), file, recorded: readOwnedSync(stateRoot(ctx), id) });
 }
 async function clearOriginal(ctx, file) {
   await removeOriginal(originalFile(ctx, file));
@@ -88,11 +101,12 @@ function jsonKeyChange(file, key, entry, ownership, options = {}) {
   data[root][name] = entry;
   return change(file, 'modify', before, serializeJson(data, before), ownership);
 }
-function wholeFileChange(file, after, ownership) {
+function wholeFileChange(ctx, file, after, ownership) {
   const before = readText(file);
-  if (before !== null && before !== after)
+  if (before === after) return null;
+  if (before !== null && !isOwnedFile(ctx, file, before))
     throw error('E_CONFIG_OWNERSHIP', 'Owned configuration file already exists.');
-  return before === after ? null : change(file, 'create', before, after, ownership);
+  return change(file, before === null ? 'create' : 'modify', before, after, ownership);
 }
 function markdownChange(file, block) {
   const before = readText(file);
@@ -159,7 +173,7 @@ function collect(ctx) {
     assertNoMcp(ctx);
     const instructionText = global ? `---\napplyTo: "**"\n---\n\n${markedBlock(ctx)}\n` : markedBlock(ctx);
     const owned = global
-      ? wholeFileChange(instructions, instructionText, 'whole-file')
+      ? wholeFileChange(ctx, instructions, instructionText, 'whole-file')
       : markdownChange(instructions, instructionText);
     if (owned) changes.push(owned);
     return changes;
@@ -180,11 +194,11 @@ function collect(ctx) {
       sessionStart: [{ type: 'command', command: hookCommand(ctx, 'copilot', 'session-start'), timeoutSec: 10 }],
     },
   };
-  const hc = wholeFileChange(hook, `${JSON.stringify(hookData, null, 2)}\n`, 'whole-file');
+  const hc = wholeFileChange(ctx, hook, `${JSON.stringify(hookData, null, 2)}\n`, 'whole-file');
   if (hc) changes.push(hc);
   const instructionText = global ? `---\napplyTo: "**"\n---\n\n${markedBlock(ctx)}\n` : markedBlock(ctx);
   const ic = global
-    ? wholeFileChange(instructions, instructionText, 'whole-file')
+    ? wholeFileChange(ctx, instructions, instructionText, 'whole-file')
     : markdownChange(instructions, instructionText);
   if (ic) changes.push(ic);
   return changes;
@@ -237,18 +251,25 @@ export async function apply(planResult, ctx) {
     const current = readText(item.file);
     if (current !== item.before) throw error('E_CONFIG_CHANGED', 'Configuration changed after planning.');
   }
+  const replacesOwned = (item) =>
+    item.before !== null && item.ownership === 'whole-file' && isOwnedFile(ctx, item.file, item.before);
   for (const item of changes) {
-    if (item.before !== null && existsSync(backupName(item.file, ctx.now, { style: 'colon', useNowValue: false })))
+    if (
+      item.before !== null &&
+      !replacesOwned(item) &&
+      existsSync(backupName(item.file, ctx.now, { style: 'colon', useNowValue: false }))
+    )
       throw error('E_BACKUP_EXISTS', 'A configuration backup already exists.');
   }
   for (const item of changes) {
-    if (item.before !== null)
+    if (item.before !== null && !replacesOwned(item))
       await writeFile(backupName(item.file, ctx.now, { style: 'colon', useNowValue: false }), item.before, {
         flag: 'wx',
         mode: 0o600,
       });
     await persistOriginal(ctx, item.file, item.before, item.after);
-    await atomicWriteFile(item.file, item.after, { mode: 0o600 });
+    await atomicWriteFile(item.file, item.after, { mode: 0o600, preserveMode: true });
+    if (item.ownership === 'whole-file') await recordOwned(stateRoot(ctx), id, item.file, item.after);
   }
 }
 function removeJsonKey(ctx, file, key) {
@@ -324,7 +345,8 @@ export async function remove(ctx) {
             ? `${JSON.stringify({ version: 1, hooks: { sessionStart: [{ type: 'command', command: hookCommand(copy, 'copilot', 'session-start'), timeoutSec: 10 }] } }, null, 2)}\n`
             : `---\napplyTo: "**"\n---\n\n${markedBlock(copy)}\n`
           : null;
-      if (before !== expected) throw error('E_CONFIG_OWNERSHIP', 'BrainAtlas managed file was changed.');
+      if (before !== expected && !isOwnedFile(copy, entry.file, before))
+        throw error('E_CONFIG_OWNERSHIP', 'BrainAtlas managed file was changed.');
       after = null;
     }
     if (after !== before) actions.push({ entry, before, after, clear: true });
@@ -339,8 +361,9 @@ export async function remove(ctx) {
       mode: 0o600,
     });
     if (after === null) await unlink(entry.file);
-    else await atomicWriteFile(entry.file, after, { mode: 0o600 });
+    else await atomicWriteFile(entry.file, after, { mode: 0o600, preserveMode: true });
     if (clear) await clearOriginal(copy, entry.file);
+    await forgetOwned(stateRoot(copy), id, entry.file);
   }
 }
 function collectPaths(ctx) {

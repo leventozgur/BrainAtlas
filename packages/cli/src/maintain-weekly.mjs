@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { absoluteVaultPath, vaultStateDir } from '@brainatlas/core';
+import { absoluteVaultPath, ensurePrivateDir, vaultStateDir } from '@brainatlas/core';
 import { planCompaction } from './compact.mjs';
 import { planFix } from './maintain-fix.mjs';
 import { receiptCandidates, runMaintenance } from './maintain.mjs';
@@ -95,12 +95,15 @@ const formatWeekly = (snapshot, findings, compactionCandidates, queue) => {
 };
 
 async function writeWeeklyState(directory, snapshot) {
-  await mkdir(directory, { recursive: true });
+  await ensurePrivateDir(directory);
   await writeFile(
     join(directory, `weekly-${snapshot.ranAt.slice(0, 10)}.json`),
-    `${JSON.stringify(snapshot, null, 2)}\n`
+    `${JSON.stringify(snapshot, null, 2)}\n`,
+    { mode: 0o600 }
   );
-  await writeFile(join(directory, 'last-weekly.json'), `${JSON.stringify({ ranAt: snapshot.ranAt }, null, 2)}\n`);
+  await writeFile(join(directory, 'last-weekly.json'), `${JSON.stringify({ ranAt: snapshot.ranAt }, null, 2)}\n`, {
+    mode: 0o600,
+  });
   const names = (await readdir(directory).catch(() => [])).filter((name) => WEEKLY_FILE.test(name)).sort();
   for (const name of names.slice(0, Math.max(0, names.length - WEEKLY_KEEP)))
     await rm(join(directory, name), { force: true });

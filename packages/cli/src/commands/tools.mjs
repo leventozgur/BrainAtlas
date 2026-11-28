@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: MIT
-import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandNames } from '../index.mjs';
-import { loadConfig, secretFilterEnabled, vaultStateDir, absoluteVaultPath } from '@brainatlas/core';
+import { ensurePrivateDir, loadConfig, secretFilterEnabled, vaultStateDir, absoluteVaultPath } from '@brainatlas/core';
 import { recordCreatedDirectories, missingDirectories } from '../install-manifest.mjs';
 import { formatMaintenance, receiptCandidates, runMaintenance } from '../maintain.mjs';
 import { applyCompaction, formatCompaction, planCompaction } from '../compact.mjs';
@@ -44,7 +43,7 @@ export async function hookCommandFor({ client, event, paths, config }) {
   if (typeof component.buildHookCommand !== 'function')
     throw error('E_COMPONENT_MISSING', 'Hook command builder is unavailable.');
   const state = vaultStateDir(paths, absoluteVaultPath(config.vault.path));
-  await mkdir(state, { recursive: true });
+  await ensurePrivateDir(state, { root: paths.stateDir });
   return component.buildHookCommand({
     nodePath: process.execPath,
     shimPath: paths.binPath,
@@ -98,7 +97,7 @@ async function queueMaintenanceReceipt({ config, paths, env, candidates }) {
   cfg.stateDir = vaultStateDir(paths, absoluteVaultPath(config.vault.path));
   const roots = managedRoots(paths, env);
   const created = await missingDirectories(cfg.stateDir, env.HOME, roots);
-  await mkdir(cfg.stateDir, { recursive: true });
+  await ensurePrivateDir(cfg.stateDir, { root: paths.stateDir });
   if (created.length) await recordCreatedDirectories(paths, created, env.HOME, roots);
   const ctx = moduleContext(cfg, paths, env, entries, ordered);
   await activateEnabledModules(ordered, entries, ctx);
@@ -410,7 +409,7 @@ export async function hookOrMcp({ command, args, env, paths, output }) {
       cfg.stateDir = vaultStateDir(paths, absoluteVaultPath(cfg.vault.path));
       const roots = managedRoots(paths, env);
       const created = await missingDirectories(cfg.stateDir, env.HOME, roots);
-      await mkdir(cfg.stateDir, { recursive: true });
+      await ensurePrivateDir(cfg.stateDir, { root: paths.stateDir });
       if (created.length) await recordCreatedDirectories(paths, created, env.HOME, roots);
       let result;
       if (event === 'session-end') {

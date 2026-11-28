@@ -3,10 +3,81 @@ import { spawn } from 'node:child_process';
 import { NotImplementedError, BrainAtlasError } from './errors.mjs';
 import * as fsPromises from 'node:fs/promises';
 import * as fsSync from 'node:fs';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { chmod, lstat, mkdir, realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 export { NotImplementedError, BrainAtlasError };
+const IS_WINDOWS = () => process.platform === 'win32';
+export const PRIVATE_FILE_MODE = 0o600;
+export const PRIVATE_DIR_MODE = 0o700;
+const GROUP_OTHER = 0o077;
+async function writeMode(target, options, lstatFn) {
+  if (options.preserveMode !== true) return options.mode;
+  try {
+    const info = await lstatFn(target);
+    if (info.isFile()) return info.mode & 0o7777;
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+  return options.mode;
+}
+function ownedByCaller(info) {
+  return typeof process.getuid !== 'function' || info.uid === process.getuid();
+}
+export function looseMode(info, kind) {
+  if (IS_WINDOWS() || !ownedByCaller(info) || info.isSymbolicLink()) return null;
+  const mode = info.mode & 0o7777;
+  if (kind === 'dir')
+    return info.isDirectory() && ((mode & GROUP_OTHER) !== 0 || (mode & 0o700) !== 0o700) ? mode : null;
+  return info.isFile() && (mode & GROUP_OTHER) !== 0 ? mode : null;
+}
+export function privateModeFor(mode, kind) {
+  return kind === 'dir' ? (mode & ~GROUP_OTHER & 0o7777) | 0o700 : mode & ~GROUP_OTHER & 0o7777;
+}
+export async function tightenPath(path, kind) {
+  if (IS_WINDOWS()) return false;
+  try {
+    const info = await lstat(path);
+    const loose = looseMode(info, kind);
+    if (loose === null) return false;
+    await chmod(path, privateModeFor(loose, kind));
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+export function tightenPathSync(path, kind) {
+  if (IS_WINDOWS()) return false;
+  try {
+    const loose = looseMode(fsSync.lstatSync(path), kind);
+    if (loose === null) return false;
+    fsSync.chmodSync(path, privateModeFor(loose, kind));
+    return true;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+function privateChain(dir, root) {
+  const target = resolve(dir);
+  const top = root === undefined ? target : resolve(root);
+  const rel = relative(top, target);
+  if (rel.startsWith('..') || isAbsolute(rel)) return [target];
+  const chain = [top];
+  for (const part of rel ? rel.split(sep) : []) chain.push(join(chain.at(-1), part));
+  return chain;
+}
+export async function ensurePrivateDir(dir, options = {}) {
+  const target = resolve(dir);
+  await mkdir(target, { recursive: true, mode: PRIVATE_DIR_MODE });
+  for (const item of privateChain(target, options.root)) await tightenPath(item, 'dir');
+}
+export function ensurePrivateDirSync(dir, options = {}) {
+  const target = resolve(dir);
+  fsSync.mkdirSync(target, { recursive: true, mode: PRIVATE_DIR_MODE });
+  for (const item of privateChain(target, options.root)) tightenPathSync(item, 'dir');
+}
 export async function atomicWriteFile(file, data, options = {}) {
   if (typeof file !== 'string' || data === undefined) throw new NotImplementedError('util.atomicWriteFile');
   const target = resolve(file);
@@ -16,7 +87,9 @@ export async function atomicWriteFile(file, data, options = {}) {
   await mkdir(dirname(target), { recursive: true });
   const fsOps = options.fsOps ?? fsPromises;
   try {
-    await fsOps.writeFile(temp, data, { mode: options.mode });
+    const mode = await writeMode(target, options, fsOps.lstat ?? lstat);
+    await fsOps.writeFile(temp, data, { mode });
+    if (mode !== undefined && options.preserveMode === true && fsOps.chmod) await fsOps.chmod(temp, mode);
     await fsOps.rename(temp, target);
   } catch (error) {
     try {

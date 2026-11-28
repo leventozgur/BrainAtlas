@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { readFile } from 'node:fs/promises';
+import { templatePath } from '@brainatlas/core';
 
 export const PROJECT_STATUSES = ['idea', 'ready', 'in_progress', 'blocked', 'done', 'archived'];
 export const TASK_STATUSES = ['idea', 'ready', 'in_progress', 'blocked', 'done', 'dropped'];
@@ -77,13 +78,13 @@ export function parseTasks(content) {
 }
 
 export async function projectDocument({ id, title, status, goal }) {
-  const template = await readFile(new URL('../../../templates/vault/project.md', import.meta.url), 'utf8');
+  const template = await readFile(templatePath('vault/project.md'), 'utf8');
   const values = { ID: id, Title: title, status, purpose: goal };
   return template.replace(/<(ID|Title|status|purpose)>/gu, (_, key) => values[key]);
 }
 
 export async function backlogDocument() {
-  return readFile(new URL('../../../templates/vault/backlog.md', import.meta.url), 'utf8');
+  return readFile(templatePath('vault/backlog.md'), 'utf8');
 }
 
 export function taskIds(content) {

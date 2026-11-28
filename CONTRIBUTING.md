@@ -30,7 +30,7 @@ Do not use `npm install` to update the lockfile as part of an unrelated change. 
 
 ## Verify before publishing
 
-Run `npm run release:verify -- --dir <folder>` on a built release folder before publishing.
+Run `npm run release:verify -- --dir <folder>` on a built release folder before publishing. It includes the `installed-smoke` step, which installs both profile archives with `install.sh` and exercises the installed CLI; `npm run smoke:installed -- --dir <folder>` runs that step alone.
 
 Wall-clock latency budgets live in `tests/perf/` and run with `npm run test:perf`; they are not part of `npm test`, so run them on a quiet machine when you change a hook, retrieval or scanner timing path.
 

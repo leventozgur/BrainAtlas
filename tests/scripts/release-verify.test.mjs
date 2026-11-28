@@ -123,12 +123,13 @@ test('all checks pass with --skip-install', { skip: !hasSshKeygen && 'ssh-keygen
     for (const id of ['files', 'checksums', 'allowed-signers', 'signature', 'distribution', 'version'])
       assert.match(result.stdout, new RegExp(`^PASS ${id}$`, 'm'));
     assert.match(result.stdout, /^PASS install: skipped$/m);
+    assert.match(result.stdout, /^PASS installed-smoke: skipped$/m);
     const json = await run(['--dir', folder, '--version', version, '--skip-install', '--json'], env);
     assert.equal(json.status, 0);
     const report = JSON.parse(json.stdout);
     assert.equal(report.ok, true);
     assert.equal(report.version, version);
-    assert.equal(report.checks.length, 7);
+    assert.equal(report.checks.length, 8);
   } finally {
     await cleanup(base);
   }
@@ -163,8 +164,9 @@ test(
         BRAINATLAS_SECRET_MARKER: 'secret',
         NODE_OPTIONS: '--no-warnings',
       });
-      assert.equal(result.status, 0, result.stdout);
+      assert.equal(result.status, 1, result.stdout);
       assert.match(result.stdout, /^PASS install$/m);
+      assert.match(result.stdout, /^FAIL installed-smoke: /m);
     } finally {
       await cleanup(base);
     }

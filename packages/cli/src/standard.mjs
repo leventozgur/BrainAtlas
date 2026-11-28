@@ -4,6 +4,9 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import {
   appendLog,
   atomicWriteFile,
+  ensurePrivateDir,
+  looseMode,
+  tightenPath,
   lintPolicyReferences,
   parseFrontmatter,
   readStandard,
@@ -11,6 +14,7 @@ import {
   scanText,
   secretFilterEnabled,
   standardFromConfig,
+  templatePath,
   vaultStateDir,
   absoluteVaultPath,
   writeStandard,
@@ -34,6 +38,9 @@ const DIRECTORIES = [
 ];
 const BACKLOG = 'planning/backlog.md';
 const KEEP_BACKUPS = 3;
+const MAX_LOOSE_LISTED = 50;
+const octal = (mode) => `0${(mode & 0o777).toString(8)}`;
+const modeLabel = (kind) => (kind === 'dir' ? '0700' : '0600');
 const stampOf = (date) => date.toISOString().replace(/[:.]/g, '-');
 
 async function kindOf(path) {
@@ -177,6 +184,75 @@ async function adapterBackups(paths, env, cfg, warnings) {
   return groups;
 }
 
+async function walkPrivate(root, label, found) {
+  let info;
+  try {
+    info = await lstat(root);
+  } catch {
+    return;
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) return;
+  const note = (path, rel, kind, stat) => {
+    const mode = looseMode(stat, kind);
+    if (mode !== null) found.push({ path, rel, kind, mode });
+  };
+  const visit = async (dir, rel) => {
+    let names;
+    try {
+      names = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of names) {
+      const path = join(dir, entry.name);
+      const entryRel = `${rel}/${entry.name}`;
+      let stat;
+      try {
+        stat = await lstat(path);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
+        note(path, entryRel, 'dir', stat);
+        await visit(path, entryRel);
+      } else if (stat.isFile()) note(path, entryRel, 'file', stat);
+    }
+  };
+  note(root, label, 'dir', info);
+  await visit(root, label);
+}
+
+export async function scanLoosePermissions({ cfg, paths, env, warnings = [] }) {
+  if (process.platform === 'win32') return [];
+  const found = [];
+  await walkPrivate(paths.stateDir, 'state', found);
+  await walkPrivate(join(paths.dataDir, 'install-backups'), 'install-backups', found);
+  for (const group of await adapterBackups(paths, env, cfg, warnings))
+    for (const backup of group.backups) {
+      let stat;
+      try {
+        stat = await lstat(backup.path);
+      } catch {
+        continue;
+      }
+      const mode = looseMode(stat, 'file');
+      if (mode !== null) found.push({ path: backup.path, rel: `${group.label}/${backup.name}`, kind: 'file', mode });
+    }
+  return found.sort((left, right) => left.rel.localeCompare(right.rel));
+}
+
+export function looseFindings(entries) {
+  return entries.slice(0, MAX_LOOSE_LISTED).map((entry) => ({
+    code: 'loose-permissions',
+    path: entry.rel,
+    kind: entry.kind,
+    mode: octal(entry.mode),
+    expected: modeLabel(entry.kind),
+    action: 'run brainatlas standard migrate --apply',
+  }));
+}
+
 /**
  * @param {{cfg: any, paths: any, env: any, force?: boolean, prune?: boolean, stamp: string, cheap?: boolean}} input
  */
@@ -208,7 +284,7 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
   const backlog = join(base, BACKLOG);
   if (!blocked('planning') && (await kindOf(backlog)) === null && (await insideAfterResolve(base, backlog)))
     add('skeleton', BACKLOG, 'create from template', async () => {
-      const template = await readFile(new URL('../../../templates/vault/backlog.md', import.meta.url));
+      const template = await readFile(templatePath('vault/backlog.md'));
       await atomicWriteFile(backlog, template);
     });
 
@@ -323,7 +399,7 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
   for (const name of orphans)
     add('orphan-state', `state/${name}`, `archive/${name}-<stamp>`, async () => {
       const archive = join(stateRoot, 'archive');
-      await mkdir(archive, { recursive: true });
+      await ensurePrivateDir(archive, { root: stateRoot });
       if (!(await insideAfterResolve(await realpath(stateRoot), join(archive, name)))) throw error('E_PATH', 'Path.');
       await rename(join(stateRoot, name), join(archive, `${name}-${stamp}`));
     });
@@ -351,6 +427,16 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
     if (vaultDirs.length > 1) warnings.push('Other vaults on this device rebuild their caches after this step.');
   }
 
+  const loose = await scanLoosePermissions({ cfg, paths, env });
+  if (loose.length)
+    add(
+      'permissions',
+      'state, install-backups, adapter backups',
+      `tighten ${loose.length} entries to 0600/0700`,
+      async () => {
+        for (const entry of await scanLoosePermissions({ cfg, paths, env })) await tightenPath(entry.path, entry.kind);
+      }
+    );
   if (!cheap)
     for (const group of await adapterBackups(paths, env, cfg, warnings)) {
       const count = group.backups.length;

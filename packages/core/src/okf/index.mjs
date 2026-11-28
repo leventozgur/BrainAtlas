@@ -2,10 +2,11 @@
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseFrontmatter } from '../vault/index.mjs';
+import { PAGE_TYPES } from '../meta/catalog.mjs';
 
 export const PROFILE = 'brainatlas-okf-local-v1';
 const statuses = new Set(['proposed', 'confirmed', 'superseded', 'disputed']);
-const types = new Set(['entity', 'concept', 'source', 'summary', 'query']);
+const types = new Set(PAGE_TYPES);
 const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
 const utcTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const isDate = (v) =>

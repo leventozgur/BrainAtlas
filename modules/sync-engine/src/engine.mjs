@@ -4,6 +4,7 @@ import { lstat, mkdir, open, readFile, rename, rm, stat, unlink } from 'node:fs/
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { scanPath, scanText } from '../../../packages/core/src/safety/index.mjs';
 import { managedPolicyBlock } from '../../../packages/core/src/vault/policy.mjs';
+import { templatePath } from '../../../packages/core/src/paths/index.mjs';
 import { BrainAtlasError } from '../../../packages/core/src/util/errors.mjs';
 import { globMatch, inventoryVault, isLocalOnlyFrontmatter } from './scope.mjs';
 import { mergeCanonicalPath } from './merge.mjs';
@@ -14,11 +15,11 @@ const SPECIAL = new Set(['wiki/index.md', 'wiki/log.md']);
 const MANIFEST_VERSION = 3;
 const TOMBSTONE_PREFIX = '.brainatlas-sync/meta/tombstones/';
 const PENDING_DELETE_PREFIX = '.brainatlas-sync/meta/pending-deletions/';
-const INIT_SEED_TEMPLATE_URLS = new Map([
-  ['AGENTS.md', new URL('../../../templates/policy/AGENTS.md', import.meta.url)],
-  ['wiki/index.md', new URL('../../../templates/vault/index.md', import.meta.url)],
-  ['wiki/log.md', new URL('../../../templates/vault/log.md', import.meta.url)],
-  ['planning/backlog.md', new URL('../../../templates/vault/backlog.md', import.meta.url)],
+const INIT_SEED_TEMPLATE_PATHS = new Map([
+  ['AGENTS.md', templatePath('policy/AGENTS.md')],
+  ['wiki/index.md', templatePath('vault/index.md')],
+  ['wiki/log.md', templatePath('vault/log.md')],
+  ['planning/backlog.md', templatePath('vault/backlog.md')],
 ]);
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const isMissing = (error) => error?.code === 'ENOENT';
@@ -27,9 +28,9 @@ let initSeedTemplatesPromise;
 async function readInitSeedTemplates() {
   if (!initSeedTemplatesPromise) {
     initSeedTemplatesPromise = Promise.all(
-      [...INIT_SEED_TEMPLATE_URLS].map(async ([path, url]) => {
+      [...INIT_SEED_TEMPLATE_PATHS].map(async ([path, file]) => {
         try {
-          return [path, await readFile(url)];
+          return [path, await readFile(file)];
         } catch (error) {
           if (isMissing(error)) return null;
           throw error;

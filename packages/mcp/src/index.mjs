@@ -92,6 +92,7 @@ function asText(error) {
         error.message === 'planning/backlog.md is missing.'))
   )
     return `${error.code}: ${error.message}`;
+  if (error?.code === 'E_STALE_SERVER') return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session';
   if (typeof error?.code === 'string' && /^E_[A-Z_]+$/.test(error.code)) return `${error.code}: operation refused.`;
   return 'E_MCP_OPERATION: operation failed.';
 }
@@ -359,7 +360,7 @@ async function readOptionalIndex(target) {
 }
 
 /** @param {{config:object,paths:object,env:object}} options @returns {import('@modelcontextprotocol/sdk/server/mcp.js').McpServer} */
-/** @param {{config:any,paths:any,env:any,fetchImpl?:Function,dryRun?:boolean}} options */
+/** @param {{config:any,paths:any,env:any,fetchImpl?:Function,dryRun?:boolean,staleGuard?:() => boolean}} options */
 export function createServer(options) {
   if (!options || !options.config || !options.paths || !options.env)
     throw mcpError('E_MCP_OPTIONS', 'config, paths and env are required.');
@@ -384,6 +385,8 @@ export function createServer(options) {
     }
   }
   if (stateDir === undefined) stateDir = core.vaultStateDir({ stateDir: rootStateDir }, vaultDir);
+  const isStale = typeof options.staleGuard === 'function' ? options.staleGuard : () => false;
+  const writeTools = new Set(core.OPERATIONS.filter((operation) => operation.kind === 'write').map((o) => o.tool));
   const excludeRules = config.retrieval?.exclude ?? core.DEFAULT_EXCLUDE_WIKI;
   const isExcluded = (rel) => core.isExcludedPath(rel, excludeRules);
   let searcher = null;
@@ -433,7 +436,7 @@ export function createServer(options) {
     });
   };
   const scheduleUpdate = (markDirty = true) => {
-    if (!semanticEnabled || backgroundController.signal.aborted) return;
+    if (!semanticEnabled || backgroundController.signal.aborted || isStale()) return;
     if (background) {
       if (markDirty) backgroundDirty = true;
       return;
@@ -606,6 +609,7 @@ export function createServer(options) {
   const tool = (name, schema, handler) =>
     server.registerTool(name, { description: descriptionFor(name), inputSchema: schema.shape }, async (args) => {
       try {
+        if (writeTools.has(name) && isStale()) throw mcpError('E_STALE_SERVER', 'Server is older than the install.');
         return textResult(await handler(args));
       } catch (error) {
         return /** @type {{content:Array<{type:'text',text:string}>,isError:boolean}} */ ({
@@ -1299,9 +1303,7 @@ export function createServer(options) {
       const rel = `${folder}/${slug}.md`;
       const parsed = core.parseFrontmatter(content);
       if (parsed.errors.length) throw mcpError('E_INVALID_INPUT', 'Page frontmatter is invalid.');
-      const template = core.parseFrontmatter(
-        await readFile(new URL(`../../../templates/pages/${type}.md`, import.meta.url), 'utf8')
-      );
+      const template = core.parseFrontmatter(await readFile(core.templatePath(`pages/${type}.md`), 'utf8'));
       const usesTemplateBody = parsed.body.trim() === '';
       const templateData = usesTemplateBody || !['entity', 'concept'].includes(type) ? { ...template.data } : {};
       delete templateData.title;
@@ -1362,7 +1364,7 @@ export function createServer(options) {
     tool(
       'wiki_create',
       z.object({
-        type: z.enum(['entity', 'concept', 'source', 'summary', 'query']),
+        type: z.enum(/** @type {[string, ...string[]]} */ (core.PAGE_TYPES)),
         name: z.string().min(1),
         content: z.string().optional(),
       }),
@@ -1488,8 +1490,23 @@ export async function serverOptions(env) {
 /** @returns {Promise<void>} */
 export async function main() {
   const env = process.env;
-  const server = createServer(await serverOptions(env));
+  const options = await serverOptions(env);
+  const injected = env.BRAINATLAS_TEST_SERVER === '1' ? env.BRAINATLAS_TEST_SERVER_RELEASE : undefined;
+  const release = injected || core.releaseOfUrl(import.meta.url);
+  const server = createServer({
+    ...options,
+    staleGuard: core.createStaleGuard({ currentDir: options.paths.currentDir, release }),
+  });
   await server.connect(new StdioServerTransport());
+  if (!release) return;
+  try {
+    const entry = core.registerServer({ stateDir: options.paths.stateDir, release });
+    process.once('exit', entry.remove);
+    process.once('SIGINT', () => process.exit(130));
+    process.once('SIGTERM', () => process.exit(143));
+    process.once('SIGHUP', () => process.exit(129));
+    // eslint-disable-next-line no-empty
+  } catch {}
 }
 
 export { callToolInProcess } from './in-process.mjs';

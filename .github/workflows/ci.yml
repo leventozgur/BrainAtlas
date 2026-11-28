@@ -26,6 +26,23 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run format:check
+  # BA-107: install the real release archives with install.sh and run the installed CLI; the source-tree suite cannot see
+  # packaging faults. build:release is unsigned, so the smoke script signs a copy of the kit with a throwaway key.
+  installed-smoke:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: npm run build:release -- --out "$RUNNER_TEMP/release"
+      - run: npm run smoke:installed -- --dir "$RUNNER_TEMP/release"
   # Wall-clock latency budgets (tests/perf/). Isolated from `test` so machine load cannot fail the main suite;
   # continue-on-error keeps it advisory and it never blocks a merge on its own.
   perf:

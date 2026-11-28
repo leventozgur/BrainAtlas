@@ -186,7 +186,7 @@ test('help and the MCP tool list describe the same catalog', async (t) => {
   const command = JSON.parse(help.stdout).commands.find(({ name }) => name === 'wiki');
   assert.match(command.description, /update, create, link and reindex/u);
   assert.doesNotMatch(command.usage, /wiki index/u);
-  for (const form of ['update <path>', 'create <entity|concept> <name...>', 'link <path>']) {
+  for (const form of ['update <path>', 'create <entity|concept|source|summary|query> <name...>', 'link <path>']) {
     assert.ok(command.usage.includes(form), `usage is missing ${form}`);
   }
   assert.ok(toolNames().every((name) => /^wiki_|^plan_/u.test(name)));

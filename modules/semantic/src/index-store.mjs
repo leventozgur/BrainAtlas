@@ -2,6 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, lstat, readFile, readdir, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { ensurePrivateDir, tightenPath } from '../../../packages/core/src/util/index.mjs';
 import { PREPROCESS_VERSION } from './provider.mjs';
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -53,7 +54,7 @@ export const CHECKPOINT_INTERVAL_MS = 30000;
 const LOCK_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 async function stateDirectory(stateDir) {
-  await mkdir(stateDir, { recursive: true, mode: 0o700 });
+  await ensurePrivateDir(stateDir);
   const dir = path.join(stateDir, 'semantic');
   const info = await rejectSymlink(dir);
   if (info && !info.isDirectory())
@@ -64,6 +65,7 @@ async function stateDirectory(stateDir) {
     });
   if (!(await rejectSymlink(dir))?.isDirectory())
     throw Object.assign(new Error('Semantic state path is invalid.'), { code: 'E_SEMANTIC_STATE' });
+  await tightenPath(dir, 'dir');
   return dir;
 }
 async function atomicWrite(destination, value) {
