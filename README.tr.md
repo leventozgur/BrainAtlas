@@ -24,6 +24,18 @@ Semantik arama ayrıca yerel bir Ollama kurulumu gerektirir.
 
 ## Kurulum (Hızlı başlangıç)
 
+### Yapay zekâ ajanınızla (önerilen)
+
+Claude Code, Codex, VS Code'da Copilot Chat, Gemini CLI veya Kiro'yu açın ve şu mesajı yapıştırın:
+
+```text
+https://raw.githubusercontent.com/leventozgur/BrainAtlas/main/docs/agent-install.md adresini oku ve
+yönergeyi izleyerek BrainAtlas'ı bu bilgisayara kur; zaten kuruluysa güncelle. Sürüm imzasını doğrula,
+her seçimden ve değişiklikleri uygulamadan önce bana sor, her adımın sonucunu bildir.
+```
+
+Ajan Node.js'i kontrol eder, sürümü indirir, imzasını ve sağlama toplamlarını doğrular; vault klasörünü, profili, ajanları ve kanalı size sorar; ajan yapılandırmasında yapacağı değişiklikleri uygulamadan önce gösterir ve `brainatlas doctor` çalıştırır. Güncellemek için daha sonra aynı mesajı kullanın. Bitince ajan oturumlarınızı kapatıp yeniden açın ve güven istemlerini onaylayın. Ajanın izlediği yönerge [docs/agent-install.md](docs/agent-install.md) dosyasındadır; ajanın tam olarak ne çalıştıracağını görmek isterseniz önce onu okuyun.
+
 ### Çevrimiçi
 
 Sürümler GitHub Releases'ta yayımlanır: https://github.com/leventozgur/BrainAtlas/releases. Bir sürümden `brainatlas-0.1.0-distribution.tar.gz` dosyasını indirin, boş bir klasöre çıkarın ve yükleyiciyi o klasörden çalıştırın. Dağıtım `brainatlas-0.1.0-lite.tgz`, `brainatlas-0.1.0-full.tgz`, `install.sh`, `release/`, `SHA256SUMS` ve `SHA256SUMS.sig` dosyalarını içerir. Bakımcı imza anahtarının parmak izi `SHA256:PPcml0QiRHQJrtPnqWMXF77PgJhPT27GOHboOMJCw40`; kurmadan önce `release/allowed_signers` ile karşılaştırın.
@@ -146,6 +158,7 @@ BrainAtlas, diğer araçların özellikleri değiştiği ve bağımsız olarak d
 
 ## Kullanıcı rehberleri
 
+- [Yapay zekâ ajanıyla kurulum ve güncelleme](docs/agent-install.md)
 - [Sürümleri kurma ve doğrulama](docs/user/install.md)
 - [Ajan entegrasyonları ve güven incelemesi](docs/user/agents.md)
 - [Retrieval davranışı ve ölçülen kalite](docs/user/retrieval.md)
