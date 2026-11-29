@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { resolvePaths } from '../paths/index.mjs';
 import { BrainAtlasError, ensurePrivateDir } from '../util/index.mjs';
@@ -58,9 +58,22 @@ export async function writeBackup(ctx, adapterId, file, data, options = {}) {
   }
   const target = backupTarget(ctx, adapterId, file, options);
   await ensurePrivateDir(dirname(target), { root: join(backupDataDir(ctx), BACKUP_DIR) });
-  await writeFile(target, data, { flag: 'wx', mode: 0o600 }).catch((cause) => {
-    if (cause?.code !== 'EEXIST') throw cause;
-  });
-  done?.set(file, target);
-  return target;
+  const written = await writeBackupFile(target, data);
+  done?.set(file, written);
+  return written;
+}
+
+export async function writeBackupFile(target, data) {
+  const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
+  for (let n = 0; ; n++) {
+    const candidate = n === 0 ? target : `${target}.${n}`;
+    try {
+      await writeFile(candidate, bytes, { flag: 'wx', mode: 0o600 });
+      return candidate;
+    } catch (cause) {
+      if (cause?.code !== 'EEXIST') throw cause;
+    }
+    const existing = await readFile(candidate).catch(() => null);
+    if (existing?.equals(bytes)) return candidate;
+  }
 }

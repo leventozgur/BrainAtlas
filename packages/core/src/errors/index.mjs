@@ -135,6 +135,7 @@ export function safeFrames(error, roots = {}) {
 }
 
 function appendLog(stateDir, line) {
+  if (!statSync(stateDir).isDirectory()) return;
   ensurePrivateDirSync(stateDir);
   const file = join(stateDir, ERROR_LOG_NAME);
   try {

@@ -307,6 +307,12 @@ export async function scanLoosePermissions({ cfg, paths, env, warnings = [] }) {
   const found = [];
   await walkPrivate(paths.stateDir, 'state', found);
   await walkPrivate(join(paths.dataDir, 'install-backups'), 'install-backups', found);
+  if (cfg.vault?.path) {
+    const homes = env.HOME ? [...new Set([env.HOME, await canonical(join(env.HOME, 'x')).then(dirname)])] : [];
+    const vault = await canonical(join(cfg.vault.path, 'x')).then(dirname);
+    const backups = join(vault, '.brainatlas', 'backups');
+    await walkPrivate(backups, displayPath(homes, backups), found);
+  }
   for (const group of (await adapterBackups(paths, env, cfg, warnings)).filter((item) => item.kind === 'sibling'))
     for (const backup of group.backups) {
       let stat;
@@ -510,7 +516,7 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
   if (loose.length)
     add(
       'permissions',
-      'state, install-backups, adapter backups',
+      'state, install-backups, adapter backups, vault backups',
       `tighten ${loose.length} entries to 0600/0700`,
       async () => {
         for (const entry of await scanLoosePermissions({ cfg, paths, env })) await tightenPath(entry.path, entry.kind);

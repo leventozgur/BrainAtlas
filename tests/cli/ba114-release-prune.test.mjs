@@ -184,3 +184,30 @@ test('doctor warns with release-accumulation only above keepReleases + 1 and nev
   assert.equal(f.run('config', 'set', 'keepReleases', '0').status, 0);
   assert.ok(!f.json('doctor').warnings.some((item) => item.startsWith('release-accumulation')));
 });
+
+test('rc23 review: a live server without a release value skips pruning with a warning, also in the plan', async (t) => {
+  const f = await fixture(t);
+  await mkdir(join(f.state, 'servers'), { recursive: true });
+  await writeFile(
+    join(f.state, 'servers', `${process.pid}.json`),
+    JSON.stringify({ pid: process.pid, version: V(1), release: null, startedAt: ownStart() })
+  );
+  f.update(2);
+  const plan = f.json('update', '--from', archives[3], '--plan');
+  assert.deepEqual(plan.prunedReleases, []);
+  assert.ok(plan.warnings.some((item) => item.startsWith('release-prune-skipped-unknown-server')));
+  const third = f.update(3);
+  assert.deepEqual(third.prunedReleases, []);
+  assert.ok(third.warnings.some((item) => item.startsWith('release-prune-skipped-unknown-server')));
+  assert.deepEqual(await f.folders(), [V(1), V(2), V(3)]);
+});
+
+test('rc23 review: releases are ordered by version, not by folder creation time', async (t) => {
+  const f = await fixture(t);
+  assert.equal(f.run('config', 'set', 'keepReleases', '3').status, 0);
+  await mkdir(join(f.releases, '0.0.1-rc.10'));
+  await new Promise((done) => setTimeout(done, 30));
+  await mkdir(join(f.releases, '0.0.1-rc.2'));
+  const plan = f.json('update', '--from', archives[2], '--plan');
+  assert.deepEqual(plan.prunedReleases, ['0.0.1-rc.2']);
+});

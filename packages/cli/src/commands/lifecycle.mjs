@@ -368,24 +368,27 @@ async function installedReleases(paths) {
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.isSymbolicLink() || !validVersion(entry.name)) continue;
     try {
-      const stat = await lstat(join(paths.releasesDir, entry.name));
-      found.push({ version: entry.name, installedAt: stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.ctimeMs });
+      await lstat(join(paths.releasesDir, entry.name));
+      found.push({ version: entry.name });
     } catch {
       continue;
     }
   }
-  return found.sort((a, b) => b.installedAt - a.installedAt || compareVersions(b.version, a.version));
+  return found.sort((a, b) => compareVersions(b.version, a.version));
 }
 
 async function pruneReleases(paths, { keep, current, previous, incoming = 0, dryRun = false }) {
   const result = { prunedReleases: [], keptInUse: [], warnings: [] };
   if (!keep) return result;
   const protectedVersions = new Set([current, previous].filter(Boolean).map((link) => link.slice('releases/'.length)));
-  const live = new Set(
-    scanServers(paths.stateDir)
-      .live.map((entry) => entry.release)
-      .filter(Boolean)
-  );
+  const liveServers = scanServers(paths.stateDir).live;
+  if (liveServers.some((entry) => !entry.release)) {
+    result.warnings.push(
+      'release-prune-skipped-unknown-server: a running MCP server does not report its release; no release folders were pruned. Restart the agent and update again.'
+    );
+    return result;
+  }
+  const live = new Set(liveServers.map((entry) => entry.release));
   const candidates = (await installedReleases(paths)).slice(Math.max(0, keep - incoming));
   let realReleases;
   try {
@@ -1198,6 +1201,7 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       const pruning = await pruneReleases(paths, { keep, current: target, previous, incoming: 1, dryRun: true }).catch(
         () => ({ prunedReleases: [], keptInUse: [], warnings: [] })
       );
+      const planWarnings = pruning.warnings;
       output({
         action: 'update',
         version: manifest.version,
@@ -1207,6 +1211,7 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         target,
         prunedReleases: pruning.prunedReleases,
         keptInUse: pruning.keptInUse,
+        ...(planWarnings.length ? { warnings: planWarnings } : {}),
       });
       return;
     }

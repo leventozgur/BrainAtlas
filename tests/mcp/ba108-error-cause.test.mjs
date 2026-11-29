@@ -191,6 +191,7 @@ test('errors.log is private, one sanitised JSON line per error, and rotates at t
   const base = await mkdtemp(join(tmpdir(), 'ba108-log-'));
   t.after(() => rm(base, { recursive: true, force: true }));
   const stateDir = join(base, 'state');
+  await mkdir(stateDir);
   const context = { surface: 'cli', operation: 'wiki_create', stateDir, vault: join(base, 'vault'), env: {} };
   recordUnexpected(sysError('ENOENT', 'open', join(stateDir, 'a', 'b.json')), context);
   recordUnexpected(sysError('EACCES', 'open', join(base, 'elsewhere', 'c.md')), context);

@@ -23,6 +23,7 @@ A server that finds a different release installed refuses write tools with `E_ST
 | Code | Meaning |
 | --- | --- |
 | `E_STALE_SERVER` | the MCP server runs an older release than the installed one; restart the agent session |
+| `release-prune-skipped-unknown-server` | `update` (and `update --plan`) did not prune old release folders because a running MCP server does not report its release; restart the agent sessions and update again |
 
 Doctor warnings never change `ok`. A configured agent without a write path warns `<agent> has no write path (channel <channel>); run brainatlas agent refresh <agent>.` unless the configuration is read-only. An installed hook that never ran warns `<agent> hook is installed but has never run.`, and one older than seven days warns `<agent> hook last ran <N> days ago.` A state directory under the state root that does not match the configured vault is listed and warned about; nothing is deleted automatically.
 

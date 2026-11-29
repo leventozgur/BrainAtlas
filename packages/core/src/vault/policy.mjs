@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { lstat, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { packageRootFromUrl } from '../paths/index.mjs';
-import { backupStamp } from '../adapter-kit/backup.mjs';
-import { atomicWriteFile } from '../util/index.mjs';
+import { backupStamp, writeBackupFile } from '../adapter-kit/backup.mjs';
+import { atomicWriteFile, ensurePrivateDir } from '../util/index.mjs';
 import { toolNames } from '../meta/catalog.mjs';
 
 const root = packageRootFromUrl(import.meta.url);
@@ -103,10 +103,8 @@ async function fileState(base, name) {
 const writePolicy = (file, content, mode) => atomicWriteFile(file, content, { mode });
 async function backupPolicy(base, stamp, name, text) {
   const dir = join(base, '.brainatlas', 'backups', stamp);
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, name), text, { flag: 'wx', mode: 0o600 }).catch((cause) => {
-    if (cause?.code !== 'EEXIST') throw cause;
-  });
+  await ensurePrivateDir(dir, { root: join(base, '.brainatlas', 'backups') });
+  await writeBackupFile(join(dir, name), text);
 }
 
 /**

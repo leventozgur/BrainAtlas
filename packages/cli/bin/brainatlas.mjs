@@ -5,10 +5,15 @@ import {
   CLI_NAME,
   redact,
   resolvePaths,
+  loadConfig,
+  vaultStateDir,
+  absoluteVaultPath,
   isUnexpectedError,
   recordUnexpected,
   failureMessage,
 } from '@brainatlas/core';
+import { statSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { main } from '../src/index.mjs';
 if (process.argv[2] === '--version' || process.argv[2] === '-V') {
   console.log(VERSION);
@@ -20,10 +25,21 @@ try {
   let cause = error?.safeCause ?? null;
   let stateDir;
   try {
-    stateDir = resolvePaths({
+    const paths = resolvePaths({
       platform: process.env.BRAINATLAS_PLATFORM || process.platform,
       env: process.env,
-    }).stateDir;
+    });
+    stateDir = paths.stateDir;
+    try {
+      const config = await loadConfig({ paths, env: process.env, readOnly: true });
+      const configured =
+        typeof config.stateDir === 'string' && isAbsolute(config.stateDir)
+          ? config.stateDir
+          : vaultStateDir(paths, absoluteVaultPath(config.vault.path, process.env.HOME));
+      if (statSync(configured).isDirectory()) stateDir = configured;
+    } catch {
+      stateDir = paths.stateDir;
+    }
   } catch {
     stateDir = undefined;
   }
