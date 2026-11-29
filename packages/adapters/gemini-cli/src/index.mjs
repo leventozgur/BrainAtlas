@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
-import { writeFile, unlink, stat } from 'node:fs/promises';
+import { unlink, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { atomicWriteFile, detectEvidence, resolvePaths, BrainAtlasError, adapterKit } from '@brainatlas/core';
 
@@ -14,7 +14,7 @@ const {
   saveOriginal: writeOriginal,
   clearOriginal,
   originalPath,
-  backupName,
+  writeBackup,
   managedBlock,
   putBlock,
   restorable,
@@ -458,7 +458,7 @@ export async function apply(planResult, ctx) {
   }
   for (const c of planResult.changes) {
     await saveState(ctx, c);
-    if (c.before !== null) await writeFile(backupName(c.file, ctx.now), c.before, { flag: 'wx', mode: 0o600 });
+    if (c.before !== null) await writeBackup(ctx, id, c.file, c.before);
     await atomicWriteFile(c.file, c.after, { mode: 0o600, preserveMode: true });
     const s = await state(ctx, c.file),
       rec = JSON.parse(await readOriginal(s.record));

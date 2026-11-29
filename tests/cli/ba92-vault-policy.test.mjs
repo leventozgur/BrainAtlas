@@ -121,9 +121,14 @@ test('a safe refresh skips an edited policy block and --force repairs it with a 
     await readFile(file, 'utf8'),
     `${managedPolicyBlock(await template('templates/policy/AGENTS.md'))}Mine.\n`
   );
-  const backups = (await readdir(f.vault)).filter((name) => name.startsWith('AGENTS.md.bak.'));
-  assert.equal(backups.length, 1);
-  assert.equal(await readFile(join(f.vault, backups[0]), 'utf8'), edited);
+  const root = join(f.vault, '.brainatlas', 'backups');
+  const stamps = await readdir(root);
+  assert.equal(stamps.length, 1);
+  assert.equal(await readFile(join(root, stamps[0], 'AGENTS.md'), 'utf8'), edited);
+  assert.deepEqual(
+    (await readdir(f.vault)).filter((name) => name.includes('.bak.')),
+    []
+  );
 });
 
 test('readOnly skips the vault policy refresh with a warning', async (t) => {
@@ -198,6 +203,7 @@ test('agent refresh --plan --force reports an update and writes nothing', async 
     (await readdir(f.vault)).filter((name) => name.includes('.bak.')),
     []
   );
+  assert.equal((await readdir(join(f.vault, '.brainatlas')).catch(() => [])).includes('backups'), false);
 });
 
 test('doctor and maintain use the CLI command table for stale command warnings', async (t) => {

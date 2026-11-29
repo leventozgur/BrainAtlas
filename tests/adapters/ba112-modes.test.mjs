@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { chmod, cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { adapterKit } from '../../packages/core/src/index.mjs';
 import * as claudeCode from '../../packages/adapters/claude-code/src/index.mjs';
 import * as codex from '../../packages/adapters/codex/src/index.mjs';
 import * as copilot from '../../packages/adapters/copilot-vscode/src/index.mjs';
@@ -132,7 +133,7 @@ for (const item of CASES)
     const after = await walk(home);
     let backups = 0;
     for (const [file, mode] of after) {
-      if (file.includes('.bak.')) {
+      if (file.includes('install-backups') && adapterKit.TREE_BACKUP.test(file.split('/').at(-1))) {
         backups += 1;
         assert.equal(mode, 0o600, `${item.name} backup ${file}`);
       } else if (before.has(file)) assert.equal(mode, before.get(file), `${item.name} user file ${file}`);

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { adapterKit } from '../../packages/core/src/index.mjs';
 import * as adapter from '../../packages/adapters/claude-code/src/index.mjs';
 
 const fixtures = new URL('./claude-code/fixtures/', import.meta.url);
@@ -68,7 +69,7 @@ for (const fixture of ['empty', 'existing'])
       assert.equal(planned.trustReviewRequired, true);
       await adapter.apply(planned, ctx);
       if (fixture === 'existing') {
-        const backup = await readFile(join(home, `.claude.json.bak.20261108T101112000Z`));
+        const backup = await readFile(adapterKit.backupTarget(ctx, 'claude-code', join(home, '.claude.json')));
         assert.deepEqual(backup, before['.claude.json']);
       }
       assert.equal(adapter.plan(ctx).changes.length, 0);

@@ -41,7 +41,7 @@ async function files(dir, rel = '') {
   return result;
 }
 function withoutBackups(snapshot) {
-  return Object.fromEntries(Object.entries(snapshot).filter(([name]) => !name.includes('.bak.')));
+  return Object.fromEntries(Object.entries(snapshot).filter(([name]) => !name.includes('install-backups')));
 }
 async function makeHome(name) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'ba-codex-'));

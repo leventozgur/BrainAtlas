@@ -59,6 +59,13 @@ async function vault(t, name = 'vault') {
   return dir;
 }
 
+async function policyBackups(dir) {
+  const root = join(dir, '.brainatlas', 'backups');
+  const found = [];
+  for (const stamp of await readdir(root).catch(() => [])) found.push(join(root, stamp, 'AGENTS.md'));
+  return found;
+}
+
 test('POLICY_VERSION matches the current templates and the released hash table', async () => {
   assert.equal(POLICY_VERSION, 2);
   const agents = await template('templates/policy/AGENTS.md');
@@ -148,9 +155,13 @@ test('an edited managed block needs confirmation; --force backs up and repairs i
     await readFile(file, 'utf8'),
     `${managedPolicyBlock(await template('templates/policy/AGENTS.md'))}Mine.\n`
   );
-  const backups = (await readdir(dir)).filter((name) => name.startsWith('AGENTS.md.bak.'));
+  const backups = await policyBackups(dir);
   assert.equal(backups.length, 1);
-  assert.equal(await readFile(join(dir, backups[0]), 'utf8'), broken);
+  assert.equal(await readFile(backups[0], 'utf8'), broken);
+  assert.deepEqual(
+    (await readdir(dir)).filter((name) => name.includes('.bak.')),
+    []
+  );
 });
 
 test('previous released policy text with a user section upgrades and the user bytes survive', async (t) => {
@@ -181,8 +192,7 @@ test('unknown text without a block needs --force, which keeps it below the block
     await readFile(file, 'utf8'),
     `${managedPolicyBlock(await template('templates/policy/AGENTS.md'))}<!-- brainatlas:previous -->\n${mine}<!-- /brainatlas:previous -->\n`
   );
-  const backups = (await readdir(dir)).filter((name) => name.startsWith('AGENTS.md.bak.'));
-  assert.equal(backups.length, 1);
+  assert.equal((await policyBackups(dir)).length, 1);
 });
 
 test('a symlinked policy file is never followed', async (t) => {

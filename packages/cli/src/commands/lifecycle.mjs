@@ -13,7 +13,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   defaultConfig,
@@ -856,6 +856,32 @@ async function writeInstallEntrypoints(paths, env) {
   if (created.length) await recordCreatedDirectories(paths, created, env.HOME, roots);
 }
 
+async function keptBackupFiles(paths) {
+  const root = join(paths.dataDir, 'install-backups');
+  const found = [];
+  const visit = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await visit(path);
+      else if (entry.isFile()) found.push(path);
+    }
+  };
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(() => []))
+    if (entry.isDirectory()) await visit(join(root, entry.name));
+  return found;
+}
+
+async function keptBackupsReport(paths, env) {
+  if (!(await keptBackupFiles(paths)).length) return {};
+  const folder = join(paths.dataDir, 'install-backups');
+  const rel = env.HOME ? relative(env.HOME, folder) : '';
+  const display = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : folder;
+  return {
+    keptBackups: display,
+    keptBackupsHint: `Backups of files BrainAtlas changed were kept in ${display}; delete that folder by hand when you no longer need them.`,
+  };
+}
+
 async function removeAppDataPreserving(paths, keepFiles = [], vaultPath = null) {
   const dataDir = await resolveManagedPath(paths.dataDir, { followFinal: true });
   const keep = new Set(
@@ -1028,6 +1054,7 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
     });
     output({
       ...(await uninstallManagedFiles(paths, { plan: true })),
+      ...(await keptBackupsReport(paths, env)),
       appDirectory: paths.dataDir,
       keepVault: true,
       adapters: cfg.agents || [],
@@ -1055,6 +1082,8 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
   const preserved = activeManifest.files
     .filter((item) => item.beforeSha256 && item.path.startsWith(`${dataDir}${sep}`))
     .map((item) => item.path);
+  const kept = await keptBackupsReport(paths, env);
+  preserved.push(...(await keptBackupFiles(paths)));
   if (cfg.vault.path) preserved.push(resolve(cfg.vault.path));
   if (priorVault && typeof priorVault === 'string' && priorVault.startsWith('/')) preserved.push(priorVault);
   await removeAppDataPreserving(paths, preserved);
@@ -1064,6 +1093,7 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
     action: 'uninstall',
     restored: restored.restored,
     vaultPreserved: true,
+    ...kept,
     warnings: adapterWarnings,
     scheduler,
     ...(maintainScheduler ? { maintainScheduler } : {}),

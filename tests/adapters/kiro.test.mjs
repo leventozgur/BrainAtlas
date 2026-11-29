@@ -34,8 +34,9 @@ async function snapshot(root) {
     }
     for (const ent of entries) {
       const full = join(dir, ent.name);
-      if (ent.isDirectory()) await walk(full);
-      else if (!ent.name.includes('.bak.')) files.push([full, await readFile(full)]);
+      if (ent.isDirectory()) {
+        if (ent.name !== 'install-backups') await walk(full);
+      } else files.push([full, await readFile(full)]);
     }
   }
   await walk(root);

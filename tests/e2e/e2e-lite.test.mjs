@@ -594,7 +594,10 @@ test('company Mac Lite lifecycle works offline and restores the fake HOME', asyn
           agentFiles.map(async (rel) => [rel, await readFile(join(home, rel)).catch(() => null)])
         );
         if (!isDeepStrictEqual(beforeAgents, afterAgents)) issues.push('agent-config-byte-restore');
-        const afterHome = await snapshot(home, ['BrainAtlas']);
+        const keptFolder = 'Library/Application Support/BrainAtlas';
+        const afterHome = await snapshot(home, ['BrainAtlas', keptFolder]);
+        if (JSON.parse(uninstall.stdout).keptBackups !== `${keptFolder}/install-backups`)
+          issues.push('kept-backups-report');
         if (!isDeepStrictEqual(beforeHome, afterHome)) issues.push('fake-home-zero-diff');
         if (
           (await readFile(join(vault, 'wiki', 'concepts', 'offline-approval.md'), 'utf8').catch(() => null)) !==

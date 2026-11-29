@@ -34,7 +34,13 @@ async function setup(t, channel) {
 }
 async function backups(root, name = '') {
   const found = [];
-  for (const entry of await readdir(root, { recursive: true })) if (entry.includes(`${name}.bak.`)) found.push(entry);
+  for (const entry of await readdir(root, { recursive: true }))
+    if (
+      entry.includes('install-backups') &&
+      adapterKit.TREE_BACKUP.test(entry.split('/').at(-1)) &&
+      entry.includes(name)
+    )
+      found.push(entry);
   return found;
 }
 async function write(file, text) {

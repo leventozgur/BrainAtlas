@@ -13,7 +13,7 @@ const {
   readOriginal,
   saveOriginal,
   originalPath,
-  backupName,
+  writeBackup,
   restorable,
   hasParentSegment,
 } = adapterKit;
@@ -740,10 +740,7 @@ export async function apply(planResult, ctx) {
   }
   for (const change of planResult.changes) {
     const current = change.before;
-    if (current !== null)
-      await atomicWriteFile(backupName(change.file, ctx.now, { style: 'dash', useNowValue: false }), current, {
-        mode: 0o600,
-      });
+    if (current !== null) await writeBackup(ctx, id, change.file, current, { style: 'dash', useNowValue: false });
     await saveOriginal(
       originalPath(p.state, id, change.file),
       JSON.stringify({ file: change.file, original: current, after: change.after }),
