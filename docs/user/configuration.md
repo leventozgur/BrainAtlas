@@ -31,6 +31,12 @@ The standard also declares `standardVersion` and the minimum agent capabilities:
 
 When the standard is present and valid, its values override the device config for these keys. A device config that also sets one of them keeps its value on disk, but the vault standard value is used at load time. A missing or invalid standard leaves the device values in effect. A standard written by a newer BrainAtlas is ignored until this device is updated.
 
+## Device keys
+
+| Key | Meaning |
+|---|---|
+| `keepReleases` | Installed releases kept after an update: an integer, `0` (never prune) or at least `2`. Default `2`. The current release, the rollback target and releases used by running MCP servers are always kept. |
+
 ## Change a setting
 
 ```sh

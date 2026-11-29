@@ -7,6 +7,7 @@ import {
   readFile,
   readdir,
   readlink,
+  realpath,
   rename,
   rm,
   symlink,
@@ -31,6 +32,7 @@ import {
   vaultStateDir,
   absoluteVaultPath,
   pruneServers,
+  scanServers,
   staleServerFinding,
   formatStaleServers,
 } from '@brainatlas/core';
@@ -352,6 +354,68 @@ async function readJournal(paths) {
 async function clearJournal(paths) {
   await rm(journalPath(paths), { force: true });
 }
+const DEFAULT_KEEP_RELEASES = 2;
+const keepReleasesOf = (cfg) => (Number.isInteger(cfg?.keepReleases) ? cfg.keepReleases : DEFAULT_KEEP_RELEASES);
+
+async function installedReleases(paths) {
+  let entries;
+  try {
+    entries = await readdir(paths.releasesDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || !validVersion(entry.name)) continue;
+    try {
+      const stat = await lstat(join(paths.releasesDir, entry.name));
+      found.push({ version: entry.name, installedAt: stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.ctimeMs });
+    } catch {
+      continue;
+    }
+  }
+  return found.sort((a, b) => b.installedAt - a.installedAt || compareVersions(b.version, a.version));
+}
+
+async function pruneReleases(paths, { keep, current, previous, incoming = 0, dryRun = false }) {
+  const result = { prunedReleases: [], keptInUse: [], warnings: [] };
+  if (!keep) return result;
+  const protectedVersions = new Set([current, previous].filter(Boolean).map((link) => link.slice('releases/'.length)));
+  const live = new Set(
+    scanServers(paths.stateDir)
+      .live.map((entry) => entry.release)
+      .filter(Boolean)
+  );
+  const candidates = (await installedReleases(paths)).slice(Math.max(0, keep - incoming));
+  let realReleases;
+  try {
+    realReleases = await realpath(paths.releasesDir);
+  } catch {
+    return result;
+  }
+  for (const { version } of candidates) {
+    if (protectedVersions.has(version)) continue;
+    if (live.has(version)) {
+      result.keptInUse.push(version);
+      continue;
+    }
+    if (dryRun) {
+      result.prunedReleases.push(version);
+      continue;
+    }
+    try {
+      const target = join(paths.releasesDir, version);
+      const stat = await lstat(target);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || (await realpath(target)) !== join(realReleases, version))
+        throw new Error();
+      await rm(target, { recursive: true, force: true });
+      result.prunedReleases.push(version);
+    } catch {
+      result.warnings.push(`release-prune: could not remove releases/${version}; remove it manually.`);
+    }
+  }
+  return result;
+}
 const HOOK_CLIENTS = Object.freeze({
   'claude-code': 'claude',
   codex: 'codex',
@@ -615,6 +679,13 @@ export async function doctorResult(paths, env, now = new Date()) {
       hookLimitations.push(finding);
       warnings.push(formatKiroHook(finding));
     }
+  }
+  if (keepReleasesOf(cfg) !== 0) {
+    const count = (await installedReleases(paths)).length;
+    if (count > keepReleasesOf(cfg) + 1)
+      warnings.push(
+        `release-accumulation: ${count} release folders are installed (keepReleases is ${keepReleasesOf(cfg)}); the next update prunes them.`
+      );
   }
   const staleServers = [];
   if (checks.release) {
@@ -1092,7 +1163,11 @@ export async function update({ args, flag, value, json, plan, output, paths, env
     if (await exists(join(paths.releasesDir, manifest.version)))
       throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
     const staging = `releases/.staging-${process.pid}-${Date.now()}`;
+    const keep = keepReleasesOf(await loadConfig({ paths, env }).catch(() => null));
     if (plan) {
+      const pruning = await pruneReleases(paths, { keep, current: target, previous, incoming: 1, dryRun: true }).catch(
+        () => ({ prunedReleases: [], keptInUse: [], warnings: [] })
+      );
       output({
         action: 'update',
         version: manifest.version,
@@ -1100,6 +1175,8 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         from: archive,
         previous,
         target,
+        prunedReleases: pruning.prunedReleases,
+        keptInUse: pruning.keptInUse,
       });
       return;
     }
@@ -1140,14 +1217,23 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       const adapters = refreshAdapters(paths, env);
       await clearJournal(paths);
       pruneServers(paths.stateDir);
+      const pruning = await pruneReleases(paths, { keep, current: target, previous }).catch(() => ({
+        prunedReleases: [],
+        keptInUse: [],
+        warnings: ['release-prune: releases could not be pruned.'],
+      }));
       const stale = staleServerFinding(paths.stateDir, manifest.version);
+      const warnings = [...pruning.warnings, ...(stale ? [formatStaleServers(stale, manifest.version)] : [])];
       output({
         action: 'update',
         version: manifest.version,
         profile: manifest.profile,
         doctor: health,
         adapters,
-        ...(stale ? { staleServers: [stale], warnings: [formatStaleServers(stale, manifest.version)] } : {}),
+        prunedReleases: pruning.prunedReleases,
+        keptInUse: pruning.keptInUse,
+        ...(stale ? { staleServers: [stale] } : {}),
+        ...(warnings.length ? { warnings } : {}),
       });
       return;
     } catch (cause) {
