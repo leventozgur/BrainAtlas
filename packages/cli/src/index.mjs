@@ -236,6 +236,12 @@ export async function main(argv = process.argv.slice(2), env = process.env, depe
     await showHelp(topic, { paths, env, output, json });
     return;
   }
+  const terminator = args.indexOf('--');
+  const optionArgs = terminator < 0 ? args : args.slice(0, terminator);
+  if (command && !command.startsWith('-') && (optionArgs.includes('--help') || optionArgs.includes('-h'))) {
+    await showHelp(command, { paths, env, output, json });
+    return;
+  }
   const context = {
     command,
     args,

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- BA-124: `brainatlas <command> --help` (or `-h`, including subcommand forms such as `wiki create --help`) now prints the same text as `brainatlas help <command>` and exits without running the command; previously the flag was ignored and the command ran. A literal `--` ends the search for the flag.
+
 ## 0.1.0-rc.22 — 2026-11-28
 
 Critical fix for installed releases: page and project templates were not found.
