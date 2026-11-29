@@ -176,7 +176,7 @@ async function adapterBackups(paths, env, cfg, warnings) {
       } catch {
         continue;
       }
-      if (info.isFile()) backups.push({ path, mtime: info.mtimeMs, name });
+      if (info.isFile()) backups.push({ path, mtime: info.mtimeMs, name, display: displayPath(homes, path) });
     }
     backups.sort((left, right) => right.mtime - left.mtime || right.name.localeCompare(left.name));
     if (backups.length) groups.push({ label: displayPath(homes, file), backups });
@@ -237,7 +237,7 @@ export async function scanLoosePermissions({ cfg, paths, env, warnings = [] }) {
         continue;
       }
       const mode = looseMode(stat, 'file');
-      if (mode !== null) found.push({ path: backup.path, rel: `${group.label}/${backup.name}`, kind: 'file', mode });
+      if (mode !== null) found.push({ path: backup.path, rel: backup.display, kind: 'file', mode });
     }
   return found.sort((left, right) => left.rel.localeCompare(right.rel));
 }

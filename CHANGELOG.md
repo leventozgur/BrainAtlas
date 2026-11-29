@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- BA-125: `doctor` and `standard migrate` reported adapter backup files in `loose-permissions` findings under a wrong path (the backed-up file treated as a directory, e.g. `~/.claude/settings.json/settings.json.bak.<stamp>`); they now show the real path (`~/.claude/settings.json.bak.<stamp>`). The files that were tightened were already the real ones.
 - BA-124: `brainatlas <command> --help` (or `-h`, including subcommand forms such as `wiki create --help`) now prints the same text as `brainatlas help <command>` and exits without running the command; previously the flag was ignored and the command ran. A literal `--` ends the search for the flag.
 
 ## 0.1.0-rc.22 — 2026-11-28

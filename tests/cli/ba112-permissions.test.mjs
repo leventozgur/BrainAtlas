@@ -89,7 +89,7 @@ test('BA-112 BA-120: doctor reports loose permissions with stable findings and n
   assert.ok(rels.includes(`state/${vaultId(f.vault)}/retrieval-index.json`));
   assert.ok(rels.includes('state/retrieval-index.json'));
   assert.ok(rels.includes('install-backups'));
-  assert.ok(rels.some((rel) => rel.endsWith('.claude.json/.claude.json.bak.2026-01-01T00-00-00-000Z')));
+  assert.ok(rels.some((rel) => rel === '~/.claude.json.bak.2026-01-01T00-00-00-000Z'));
   assert.ok(report.warnings.some((warning) => warning.startsWith('loose-permissions: install-backups ')));
   assert.equal(await modeOf(f.backups), 0o755);
 });
