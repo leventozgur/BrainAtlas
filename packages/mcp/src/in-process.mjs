@@ -23,7 +23,8 @@ export async function callToolInProcess(options, name, args = {}) {
     const content = Array.isArray(result?.content) ? result.content : [];
     const first = content.find((item) => item?.type === 'text');
     const text = typeof first?.text === 'string' ? first.text : '';
-    return { isError: result?.isError === true, text };
+    const cause = /** @type {any} */ (result)?.structuredContent?.error?.cause;
+    return { isError: result?.isError === true, text, ...(cause && typeof cause === 'object' ? { cause } : {}) };
   } finally {
     await client.close().catch(() => {});
     await server.close().catch(() => {});

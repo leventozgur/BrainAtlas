@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- BA-108: an unexpected error is no longer just `E_MCP_OPERATION: operation failed.`; a Node system error now reads `operation failed (cause: ENOENT, syscall: open, path: templates/pages/concept.md)` (path only relative to the vault, the release or `state/`, never absolute), JSON outputs and `standard migrate` step reports carry `cause: {code, syscall, path}`, every such error is appended to `<state>/errors.log` (`0600`, rotated at 256 KiB to `errors.log.1`), and `BRAINATLAS_DEBUG=1` also writes the record to stderr. Known BrainAtlas error texts are unchanged.
 - BA-125: `doctor` and `standard migrate` reported adapter backup files in `loose-permissions` findings under a wrong path (the backed-up file treated as a directory, e.g. `~/.claude/settings.json/settings.json.bak.<stamp>`); they now show the real path (`~/.claude/settings.json.bak.<stamp>`). The files that were tightened were already the real ones.
 - BA-124: `brainatlas <command> --help` (or `-h`, including subcommand forms such as `wiki create --help`) now prints the same text as `brainatlas help <command>` and exits without running the command; previously the flag was ignored and the command ran. A literal `--` ends the search for the flag.
 

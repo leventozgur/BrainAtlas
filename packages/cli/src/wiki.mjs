@@ -149,10 +149,11 @@ export function parseWikiArguments(argv) {
   return { sub, vault, args, ...(dryRun ? { dryRun: true } : {}) };
 }
 
-function toolFailure(text) {
+function toolFailure(text, cause) {
   const match = /^(E_[A-Z0-9_]+): ([\s\S]*)$/u.exec(text);
   if (!match) return failure('E_WIKI_TOOL', text);
-  return failure(match[1], match[2]);
+  const refused = failure(match[1], match[2]);
+  return cause ? Object.assign(refused, { safeCause: cause }) : refused;
 }
 
 async function readPageContent(stdin, sub, optional = false) {
@@ -218,8 +219,8 @@ export async function runWikiCommand(argv, { env = process.env, stdin = process.
     args.content = await readPageContent(stdin, sub, true);
   }
   if (changes && dryRun) options.dryRun = true;
-  const result = await callToolInProcess(options, TOOL_FOR[sub], args);
-  if (result.isError) throw toolFailure(result.text);
+  const result = await callToolInProcess({ ...options, surface: 'cli' }, TOOL_FOR[sub], args);
+  if (result.isError) throw toolFailure(result.text, result.cause);
   let value;
   try {
     value = JSON.parse(result.text);

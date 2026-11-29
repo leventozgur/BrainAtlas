@@ -76,7 +76,7 @@ function mcpError(code, message) {
 function textResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
-function asText(error) {
+function asText(error, onUnexpected) {
   if (error?.code === 'E_SECRET_DETECTED')
     return 'E_SECRET_DETECTED: write refused because secret-like content was detected.';
   if (error?.code === 'E_PATH_ESCAPE' && error.message === 'Path is outside planning/.')
@@ -94,7 +94,7 @@ function asText(error) {
     return `${error.code}: ${error.message}`;
   if (error?.code === 'E_STALE_SERVER') return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session';
   if (typeof error?.code === 'string' && /^E_[A-Z_]+$/.test(error.code)) return `${error.code}: operation refused.`;
-  return 'E_MCP_OPERATION: operation failed.';
+  return core.failureText(onUnexpected ? onUnexpected(error) : null);
 }
 function serializePage(page) {
   const fm = Object.entries(page.frontmatter ?? {})
@@ -360,7 +360,7 @@ async function readOptionalIndex(target) {
 }
 
 /** @param {{config:object,paths:object,env:object}} options @returns {import('@modelcontextprotocol/sdk/server/mcp.js').McpServer} */
-/** @param {{config:any,paths:any,env:any,fetchImpl?:Function,dryRun?:boolean,staleGuard?:() => boolean}} options */
+/** @param {{config:any,paths:any,env:any,fetchImpl?:Function,surface?:string,dryRun?:boolean,staleGuard?:() => boolean}} options */
 export function createServer(options) {
   if (!options || !options.config || !options.paths || !options.env)
     throw mcpError('E_MCP_OPTIONS', 'config, paths and env are required.');
@@ -612,9 +612,22 @@ export function createServer(options) {
         if (writeTools.has(name) && isStale()) throw mcpError('E_STALE_SERVER', 'Server is older than the install.');
         return textResult(await handler(args));
       } catch (error) {
-        return /** @type {{content:Array<{type:'text',text:string}>,isError:boolean}} */ ({
-          content: [{ type: 'text', text: asText(error) }],
+        /** @type {any} */
+        let cause = null;
+        const text = asText(error, (unexpected) => {
+          cause = core.recordUnexpected(unexpected, {
+            surface: options.surface ?? 'mcp',
+            operation: name,
+            stateDir: rootStateDir ?? stateDir,
+            vault: vaultDir,
+            env,
+          });
+          return cause;
+        });
+        return /** @type {{content:Array<{type:'text',text:string}>,isError:boolean,structuredContent?:object}} */ ({
+          content: [{ type: 'text', text }],
           isError: true,
+          ...(cause ? { structuredContent: { error: { code: core.UNEXPECTED_CODE, cause } } } : {}),
         });
       }
     });

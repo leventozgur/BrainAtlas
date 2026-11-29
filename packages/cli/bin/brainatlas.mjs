@@ -1,6 +1,14 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
-import { VERSION, CLI_NAME, redact } from '@brainatlas/core';
+import {
+  VERSION,
+  CLI_NAME,
+  redact,
+  resolvePaths,
+  isUnexpectedError,
+  recordUnexpected,
+  failureMessage,
+} from '@brainatlas/core';
 import { main } from '../src/index.mjs';
 if (process.argv[2] === '--version' || process.argv[2] === '-V') {
   console.log(VERSION);
@@ -9,9 +17,35 @@ if (process.argv[2] === '--version' || process.argv[2] === '-V') {
 try {
   await main();
 } catch (error) {
-  const code = typeof error?.code === 'string' ? error.code : 'E_ERROR';
-  const message = typeof error?.message === 'string' ? error.message : `${CLI_NAME} failed.`;
-  if (process.argv.slice(2).includes('--json')) {
+  let cause = error?.safeCause ?? null;
+  let stateDir;
+  try {
+    stateDir = resolvePaths({
+      platform: process.env.BRAINATLAS_PLATFORM || process.platform,
+      env: process.env,
+    }).stateDir;
+  } catch {
+    stateDir = undefined;
+  }
+  const unexpected = cause === null && isUnexpectedError(error);
+  if (unexpected) {
+    cause = recordUnexpected(error, {
+      surface: 'cli',
+      operation: process.argv[2],
+      stateDir,
+      env: process.env,
+    });
+  }
+  const code = typeof error?.code === 'string' && !unexpected ? error.code : 'E_ERROR';
+  const message = cause
+    ? failureMessage(cause)
+    : typeof error?.message === 'string'
+      ? error.message
+      : `${CLI_NAME} failed.`;
+  if (cause && process.argv.slice(2).includes('--json')) {
+    process.stdout.write(`${JSON.stringify({ ok: false, error: { code, message: 'operation failed.', cause } })}\n`);
+    console.error(`${code}: ${message}`);
+  } else if (process.argv.slice(2).includes('--json')) {
     const redactedMessage = redact(message);
     const containsPath =
       Boolean(error?.path || (Array.isArray(error?.conflicts) && error.conflicts.length)) ||

@@ -44,6 +44,10 @@ Doctor warnings never change `ok`. A configured agent without a write path warns
 | Semantic index is stale | Run `brainatlas semanticIndex` and check `brainatlas semanticStatus`. |
 
 
+### Unexpected errors (`E_MCP_OPERATION`)
+
+`E_MCP_OPERATION: operation failed (cause: ENOENT, syscall: open, path: templates/pages/concept.md).` names what failed without exposing content: the system error code, the call, and a path relative to the vault, the installed release or `state/` (omitted when it is elsewhere). `--json` output and `standard migrate` reports carry the same data as `cause`. Every such error is also appended to `errors.log` in the BrainAtlas state directory (`0600`, rotated to `errors.log.1` above 256 KiB); attach its last lines to a bug report. Set `BRAINATLAS_DEBUG=1` to print the same record to stderr as well.
+
 ## Slow or interrupted semantic indexing
 
 - **Indexing takes a long time:** Run `brainatlas semanticSetup --dry-run` to see the pending chunk count. Run setup while the machine is idle; duration depends on the hardware. Increase `semantic.indexTimeoutMs` if individual requests time out.

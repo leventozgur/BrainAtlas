@@ -4,6 +4,9 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import {
   appendLog,
   atomicWriteFile,
+  causeText,
+  isUnexpectedError,
+  recordUnexpected,
   ensurePrivateDir,
   looseMode,
   tightenPath,
@@ -138,7 +141,8 @@ async function canonical(file) {
 function unwrap(result) {
   if (result.isError) {
     const match = /^(E_[A-Z0-9_]+):/u.exec(result.text);
-    throw error(match ? match[1] : 'E_PLAN_TOOL', 'A vault tool refused the change.');
+    const refused = error(match ? match[1] : 'E_PLAN_TOOL', 'A vault tool refused the change.');
+    throw result.cause ? Object.assign(refused, { safeCause: result.cause }) : refused;
   }
   return result.text ? JSON.parse(result.text) : {};
 }
@@ -487,7 +491,7 @@ export async function runStandardMigrate({ env, apply, force, prune }) {
   };
   const warnings = [...plan.warnings];
   const ctx = {
-    call: (name, args) => callToolInProcess(options, name, args),
+    call: (name, args) => callToolInProcess({ ...options, surface: 'migrate' }, name, args),
     warn: (text) => warnings.push(text),
     backup: async (rel) => {
       if (copied.has(rel) || (await kindOf(join(plan.base, rel))) !== 'file') return;
@@ -507,9 +511,21 @@ export async function runStandardMigrate({ env, apply, force, prune }) {
       await item.run(ctx);
       executed.push(item.step);
     } catch (cause) {
+      const known =
+        cause?.safeCause ??
+        (isUnexpectedError(cause)
+          ? recordUnexpected(cause, {
+              surface: 'migrate',
+              operation: item.step.id.split(':')[0],
+              stateDir: paths.stateDir,
+              vault: plan.base,
+              env,
+            })
+          : null);
       failure = {
         step: item.step.id,
         code: cause?.code ?? 'E_STEP_FAILED',
+        ...(known ? { cause: known } : {}),
         ...(cause?.rolledBack === undefined ? {} : { rolledBack: cause.rolledBack }),
       };
       break;
@@ -534,6 +550,9 @@ export function formatStandardMigrate(result) {
   for (const step of result.steps) lines.push(`${step.kind}  ${step.path}  ${step.detail}`);
   for (const warning of result.warnings) lines.push(`warning: ${warning}`);
   if (result.backupDir) lines.push(`backups and report: ${result.backupDir}`);
-  if (result.error) lines.push(`error: ${result.error.code} at ${result.error.step}`);
+  if (result.error) {
+    const detail = result.error.cause ? ` (${causeText(result.error.cause)})` : '';
+    lines.push(`error: ${result.error.code} at ${result.error.step}${detail}`);
+  }
   return lines.join('\n');
 }
