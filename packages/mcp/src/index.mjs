@@ -1242,23 +1242,46 @@ export function createServer(options) {
         const work = async () => {
           await checkExpectedSha(target, expectedSha256);
           const existing = await existingFrontmatter(target);
+          const frontmatter = withReplacementProvenance(parsed.data, existing);
+          const created = existing === undefined;
+          let indexTarget;
+          let indexOutput;
+          if (created && indexablePath(normalized)) {
+            const entry = {
+              path: normalized,
+              title: typeof frontmatter.title === 'string' ? frontmatter.title : normalized,
+              frontmatter,
+              tags: Array.isArray(frontmatter.tags) ? frontmatter.tags : [],
+            };
+            indexTarget = (await safeFile('index.md')).target;
+            const index = await readOptionalIndex(indexTarget);
+            if (index === null) indexOutput = freshIndex([entry]);
+            else {
+              const merged = mergeIndex(index, [entry], { prune: false });
+              if (merged.added) indexOutput = merged.output;
+            }
+            if (indexOutput !== undefined) checkWrite('wiki/index.md', indexOutput);
+          }
+          const indexed = indexOutput !== undefined && options.dryRun !== true;
           if (options.dryRun !== true) {
-            await writePageAtomic(target, {
-              frontmatter: withReplacementProvenance(parsed.data, existing),
-              body: parsed.body,
-            });
+            await writePageAtomic(target, { frontmatter, body: parsed.body });
             await logEntry('write-page', `wiki/${normalized}`);
+            if (indexOutput !== undefined) {
+              await writeIndexAtomic(indexTarget, indexOutput);
+              await logEntry('update-index', 'wiki/index.md');
+            }
           }
           const sha256 = expectedSha256 === undefined || options.dryRun === true ? undefined : await fileSha(target);
-          return { created: existing === undefined, sha256 };
+          return { created, sha256, indexed };
         };
         if (options.dryRun === true) await dryRunWikiCheck();
-        const { created, sha256 } = options.dryRun === true ? await work() : await writeLocked(work);
+        const { created, sha256, indexed } = options.dryRun === true ? await work() : await writeLocked(work);
         if (options.dryRun !== true) await afterWrite();
         return {
           path: `wiki/${normalized}`,
           written: true,
           created,
+          ...(indexed ? { indexed: true } : {}),
           ...(options.dryRun === true ? { dryRun: true } : {}),
           ...(sha256 === undefined ? {} : { sha256 }),
           ...(warnings.length ? { warnings } : {}),
