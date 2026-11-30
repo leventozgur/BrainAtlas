@@ -16,9 +16,11 @@ import {
   PROJECTS_REL,
   PROJECT_STATUSES,
   TASK_STATUSES,
+  EXPERIMENT_STATUSES,
   SLUG,
   PROJECT_ID,
   TASK_ID,
+  TASK_REF,
   parseBacklog,
   parseTasks,
   projectDocument,
@@ -891,12 +893,15 @@ export function createServer(options) {
       throw error;
     }
   };
-  /** @param {{project?:string,maxChars?:number}} [args] */
+  /** @param {{project?:string,maxChars?:number,task?:string}} [args] */
   const planRead = async (args = {}) => {
-    const { project, maxChars } = args;
+    const { project, maxChars, task } = args;
     if (maxChars !== undefined && (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 200000))
       throw mcpError('E_ARGUMENT', 'maxChars must be an integer between 1 and 200000.');
+    if (task !== undefined && (typeof task !== 'string' || !TASK_REF.test(task)))
+      throw mcpError('E_ARGUMENT', 'task is invalid.');
     if (project === undefined) {
+      if (task !== undefined) throw mcpError('E_ARGUMENT', 'project is required when task is given.');
       const text = await readBacklog(false);
       if (text === null) return { projects: [], warnings: ['planning/backlog.md is missing.'] };
       const projects = parseBacklog(text);
@@ -928,11 +933,27 @@ export function createServer(options) {
       throw error;
     }
     const raw = bytes.toString('utf8');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (task !== undefined) {
+      const found = parseTasks(raw).find((item) => item.id === task);
+      if (!found) throw mcpError('E_NOT_FOUND', `Task ${task} is not in planning/${row.file}.`);
+      const lines = raw.split('\n');
+      let block;
+      if (found.form === 'heading') {
+        let end = found.line;
+        while (end < lines.length && !/^#{1,4} /u.test(lines[end].replace(/\r$/u, ''))) end++;
+        const blockLines = lines.slice(found.line - 1, end).map((line) => line.replace(/\r$/u, ''));
+        while (blockLines.length && blockLines.at(-1).trim() === '') blockLines.pop();
+        block = blockLines.join('\n');
+      } else block = lines[found.line - 1].replace(/\r$/u, '');
+      const content = core.prefixKeepingPairs(block, maxChars ?? 8000);
+      return { id: row.id, file: row.file, sha256, task: found, content, truncated: content.length < block.length };
+    }
     const content = core.prefixKeepingPairs(raw, maxChars ?? 20000);
     return {
       id: row.id,
       file: row.file,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha256,
       content,
       truncated: content.length < raw.length,
       tasks: parseTasks(raw),
@@ -940,12 +961,13 @@ export function createServer(options) {
   };
   const planString = (description) => z.string().optional().catch(null).describe(description);
   const planStatusSchema = z
-    .enum(['idea', 'ready', 'in_progress', 'blocked', 'done', 'archived', 'dropped'])
+    .enum([...new Set([...PROJECT_STATUSES, ...TASK_STATUSES, ...EXPERIMENT_STATUSES])])
     .optional()
     .catch(null)
     .describe('Project or task status.');
   const planReadSchema = z.object({
     project: planString('Project id (PRJ-NNN) or slug; omit to list the backlog.'),
+    task: planString('Task id (for example BA-10); return only that task.'),
     maxChars: z
       .number()
       .int()
@@ -1063,9 +1085,13 @@ export function createServer(options) {
         return { op: args.op, file: rel, sha256: shaText(content), id };
       }
       const withTask = args.task !== undefined;
-      if (withTask && (typeof args.task !== 'string' || !TASK_ID.test(args.task)))
+      if (withTask && (typeof args.task !== 'string' || !TASK_REF.test(args.task)))
         throw mcpError('E_ARGUMENT', 'task is invalid.');
-      const status = planStatus('status', args.status, withTask ? TASK_STATUSES : PROJECT_STATUSES);
+      const status = planStatus(
+        'status',
+        args.status,
+        withTask ? [...TASK_STATUSES, ...EXPERIMENT_STATUSES] : PROJECT_STATUSES
+      );
       const row = await resolveProject(args.project);
       const rel = posix.normalize(`planning/${row.file}`);
       const { target } = await planningTarget(rel);

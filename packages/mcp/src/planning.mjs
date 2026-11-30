@@ -4,9 +4,11 @@ import { templatePath } from '@brainatlas/core';
 
 export const PROJECT_STATUSES = ['idea', 'ready', 'in_progress', 'blocked', 'done', 'archived'];
 export const TASK_STATUSES = ['idea', 'ready', 'in_progress', 'blocked', 'done', 'dropped'];
+export const EXPERIMENT_STATUSES = ['kept', 'discarded', 'approved'];
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const PROJECT_ID = /^PRJ-\d{3,}$/;
 export const TASK_ID = /^[A-Z][A-Z0-9]*(?:-\d+)+$/;
+export const TASK_REF = /^[A-Z][A-Z0-9]*(?:-\d+[A-Za-z0-9]*)+$/;
 export const BACKLOG_REL = 'planning/backlog.md';
 export const PROJECTS_REL = 'planning/projects';
 export const PROJECT_HEADER =
@@ -14,6 +16,20 @@ export const PROJECT_HEADER =
 
 const lineText = (line) => line.replace(/\r$/u, '');
 const heading = (line) => /^##\s+\S/u.test(lineText(line));
+const taskStatus = (status) => TASK_STATUSES.includes(status) || EXPERIMENT_STATUSES.includes(status);
+const sameCell = (value, name) =>
+  value.toLowerCase().replace(/\u0307/gu, '') === name.toLowerCase().replace(/\u0307/gu, '');
+
+function fenceOpen(text) {
+  const match = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(text);
+  if (!match || (match[1][0] === '`' && match[2].includes('`'))) return null;
+  return { char: match[1][0], length: match[1].length };
+}
+
+function closesFence(text, fence) {
+  const match = /^ {0,3}(`+|~+)[ \t]*$/u.exec(text);
+  return Boolean(match && match[1][0] === fence.char && match[1].length >= fence.length);
+}
 
 function projectSection(lines) {
   const start = lines.findIndex((line) => /^##\s+Projects\s*$/iu.test(lineText(line)));
@@ -61,17 +77,91 @@ export function parseBacklog(content) {
 export function parseTasks(content) {
   const lines = String(content ?? '').split('\n');
   const section = tasksSection(lines);
-  if (!section) return [];
   const tasks = [];
-  for (let index = section.start + 1; index < section.end; index++) {
-    const match = /^-\s+\[([^\]]+)\]\s+(\S+)\s+·\s+(.+)$/u.exec(lineText(lines[index]));
-    if (!match || !TASK_STATUSES.includes(match[1])) continue;
-    const dated = /^(.*?) \((\d{4}-\d{2}-\d{2})\)$/u.exec(match[3]);
-    tasks.push({
-      id: match[2],
-      status: match[1],
-      title: dated ? dated[1] : match[3],
-      date: dated ? dated[2] : null,
+  const seen = new Set();
+  let fence = null;
+  let table = null;
+  const add = (task) => {
+    if (seen.has(task.id)) return;
+    seen.add(task.id);
+    tasks.push(task);
+  };
+  for (let index = 0; index < lines.length; index++) {
+    const text = lineText(lines[index]);
+    const fenceMatch = fenceOpen(text);
+    if (fence !== null) {
+      if (closesFence(text, fence)) fence = null;
+      continue;
+    }
+    if (fenceMatch) {
+      fence = fenceMatch;
+      table = null;
+      continue;
+    }
+    const isRow = text.trim().startsWith('|');
+    if (!isRow) table = null;
+    if (section && index > section.start && index < section.end) {
+      const match = /^-\s+\[([^\]]+)\]\s+(\S+)\s+·\s+(.+)$/u.exec(text);
+      if (match && taskStatus(match[1])) {
+        const dated = /^(.*?) \((\d{4}-\d{2}-\d{2})\)$/u.exec(match[3]);
+        add({
+          id: match[2],
+          status: match[1],
+          title: dated ? dated[1] : match[3],
+          date: dated ? dated[2] : null,
+          form: 'list',
+          line: index + 1,
+        });
+        continue;
+      }
+    }
+    const headingMatch = /^#{3,4} ([^ ]+) · (.*)$/u.exec(text);
+    if (headingMatch && TASK_REF.test(headingMatch[1])) {
+      const dash = headingMatch[2].indexOf(' — ');
+      if (dash >= 0) {
+        const tick = /`([^`]*)`/u.exec(headingMatch[2].slice(dash + 3));
+        if (tick && taskStatus(tick[1])) {
+          add({
+            id: headingMatch[1],
+            status: tick[1],
+            title: headingMatch[2].slice(0, dash).trim(),
+            date: null,
+            form: 'heading',
+            line: index + 1,
+          });
+          continue;
+        }
+      }
+    }
+    if (!isRow) continue;
+    const cells = text
+      .trim()
+      .replace(/^\|/u, '')
+      .replace(/\|$/u, '')
+      .split('|')
+      .map((cell) => cell.trim());
+    if (
+      cells.length >= 2 &&
+      sameCell(cells[0], 'ID') &&
+      (sameCell(cells[1], 'Durum') || sameCell(cells[1], 'Status'))
+    ) {
+      const titleIndex = cells.findIndex(
+        (cell, cellIndex) => cellIndex > 1 && ['İş', 'Task', 'Title', 'Project'].some((name) => sameCell(cell, name))
+      );
+      table = { titleIndex };
+      continue;
+    }
+    if (!table) continue;
+    if (cells.every((cell) => /^:?-{3,}:?$/u.test(cell))) continue;
+    const status = (cells[1] ?? '').split(/\s+/u)[0] ?? '';
+    if (!TASK_REF.test(cells[0]) || !taskStatus(status)) continue;
+    add({
+      id: cells[0],
+      status,
+      title: ((table.titleIndex >= 0 ? cells[table.titleIndex] : cells[2]) ?? '').trim(),
+      date: null,
+      form: 'table',
+      line: index + 1,
     });
   }
   return tasks;
@@ -197,16 +287,24 @@ export function appendTask(content, taskLine) {
 }
 
 export function setTaskStatus(content, id, status) {
-  const lines = String(content ?? '').split('\n');
-  const section = tasksSection(lines);
-  if (!section) return content;
-  for (let index = section.start + 1; index < section.end; index++) {
-    const match = /^-\s+\[([^\]]+)\]\s+(\S+)\s+·\s+/u.exec(lineText(lines[index]));
-    if (!match || match[2] !== id) continue;
+  const text = String(content ?? '');
+  const task = parseTasks(text).find((item) => item.id === id);
+  if (!task) return text;
+  const lines = text.split('\n');
+  const index = task.line - 1;
+  if (task.form === 'heading') {
+    const line = lines[index];
+    const dash = line.indexOf(' — ');
+    const open = line.indexOf('`', dash + 3);
+    const close = line.indexOf('`', open + 1);
+    if (dash < 0 || open < 0 || close < 0) return text;
+    lines[index] = `${line.slice(0, open + 1)}${status}${line.slice(close)}`;
+  } else if (task.form === 'table') {
+    lines[index] = lines[index].replace(/^(\s*\|[^|]*\|)(\s*)(\S+)/u, `$1$2${status}`);
+  } else {
     lines[index] = lines[index].replace(/^(-\s+\[)[^\]]*(\])/u, `$1${status}$2`);
-    return lines.join('\n');
   }
-  return content;
+  return lines.join('\n');
 }
 
 export function setProjectStatus(content, status) {
