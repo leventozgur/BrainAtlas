@@ -18,7 +18,7 @@ const ALLOWED_OPTIONS = {
   status: new Set(),
   lint: new Set(),
   write: new Set(['--dry-run', '--expect-sha256', '--log-note']),
-  update: new Set(['--append', '--expect-sha256', '--frontmatter-json', '--dry-run', '--log-note']),
+  update: new Set(['--append', '--section', '--expect-sha256', '--frontmatter-json', '--dry-run', '--log-note']),
   create: new Set(['--dry-run', '--log-note']),
   link: new Set(['--dry-run']),
   reindex: new Set(['--dry-run']),
@@ -135,6 +135,7 @@ export function parseWikiArguments(argv) {
   } else if (sub === 'update') {
     args.path = positional[0];
     args.append = options['--append'] === true;
+    if (options['--section'] !== undefined) args.section = options['--section'];
     if (options['--expect-sha256'] !== undefined) args.expectedSha256 = shaOption(options['--expect-sha256']);
     if (options['--frontmatter-json'] !== undefined)
       args.frontmatter = frontmatterOption(options['--frontmatter-json']);
@@ -213,10 +214,16 @@ export async function runWikiCommand(argv, { env = process.env, stdin = process.
     }
   } else if (sub === 'update') {
     const text = await readPageContent(stdin, sub);
-    const patch = args.append === true ? { append: text } : { body: text };
+    const patch =
+      args.section !== undefined
+        ? { section: args.section, content: text }
+        : args.append === true
+          ? { append: text }
+          : { body: text };
     if (args.frontmatter !== undefined) patch.frontmatter = args.frontmatter;
     args.patch = patch;
     delete args.append;
+    delete args.section;
     delete args.frontmatter;
   } else if (sub === 'create') {
     args.content = await readPageContent(stdin, sub, true);

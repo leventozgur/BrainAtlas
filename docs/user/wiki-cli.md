@@ -18,7 +18,7 @@ brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path
 | `status` | `wiki_status` | none |
 | `lint` | `wiki_lint` | none |
 | `write <path>` | `wiki_write_page` | exactly one path ending in `.md`; content (frontmatter and body) on standard input; `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
-| `update <path>` | `wiki_update_page` | exactly one path ending in `.md`; body text on standard input; `--append` adds it to the existing body instead, `--frontmatter-json JSON` merges frontmatter, and `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
+| `update <path>` | `wiki_update_page` | exactly one path ending in `.md`; body text on standard input; `--append` adds it to the existing body instead, `--section ANCHOR` replaces that one section with it, `--frontmatter-json JSON` merges frontmatter, and `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
 | `create <entity\|concept\|source\|summary\|query> <name…>` | `wiki_create` | the page type, the name (all remaining words joined by one space) and optional content on standard input; `--log-note TEXT` and `--dry-run` are optional |
 | `link <path>` | `wiki_add_crosslinks` | exactly one path ending in `.md`; `--dry-run` is optional |
 | `reindex` | `wiki_update_index` | none; `--dry-run` is optional |
@@ -89,9 +89,13 @@ record has none. Without `--log-note` the log line is unchanged.
 ## Updating, creating and linking pages
 
 `brainatlas wiki update <path>` reads body text from standard input and sends `patch: {body}`; with `--append` it sends
-`patch: {append}` instead. `--frontmatter-json '{"status":"confirmed"}'` adds `patch.frontmatter`, merged into the
-existing frontmatter. The target page must already exist, and `--expect-sha256 H` refuses with `E_CONFLICT` when its
-bytes differ.
+`patch: {append}` instead. `--section <anchor>` sends `patch: {section, content}`: only that section — its heading line
+through its last non-blank line — is replaced with the standard input text, and the rest of the page, including the blank
+lines after it, keeps its text; line endings follow the page's current bytes (an all-CRLF page stays all-CRLF, otherwise
+the page is written with LF); the anchor is the one `wiki read --anchor` reports, and an unknown anchor fails
+with `E_INVALID_INPUT: Unknown anchor.` without writing. `--frontmatter-json '{"status":"confirmed"}'` adds
+`patch.frontmatter`, merged into the existing frontmatter (also with `--section`). The target page must already exist,
+and `--expect-sha256 H` refuses with `E_CONFLICT` when its bytes differ.
 
 `brainatlas wiki create <entity|concept|source|summary|query> <name…>` reads optional page content from standard input and
 sends `{type, name, content}` to `wiki_create`: the same path, frontmatter, index line and `create-<type>` log action.

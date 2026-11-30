@@ -102,14 +102,42 @@ function serializePage(page) {
     .join('\n');
   return `---\n${fm}\n---\n${page.body ?? ''}\n`;
 }
-const FRONTMATTER = /^\uFEFF?---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/;
-function pageBody(text) {
-  const match = text.match(FRONTMATTER);
-  return match ? text.slice(match[0].length) : text;
+const toLf = (text) => text.replace(/\r\n?/gu, '\n');
+const usesCrlf = (text) => text.includes('\r\n') && !/(^|[^\r])\n/u.test(text) && !/\r(?!\n)/u.test(text);
+function sectionSpans(body) {
+  const spans = [];
+  let offset = 0;
+  let fence = null;
+  for (const [index, rawLine] of body.split('\n').entries()) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    const bom = index === 0 && line.startsWith('\uFEFF') ? 1 : 0;
+    const content = line.slice(bom);
+    const marker = content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (marker) {
+      if (!fence) fence = { char: marker[1][0], length: marker[1].length };
+      else if (marker[1][0] === fence.char && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+    } else if (!fence && /^#{1,3}[\t ]+.+$/.test(content)) {
+      spans.push(offset + bom);
+    }
+    offset += rawLine.length + 1;
+  }
+  return spans;
+}
+function replaceSection(body, anchor, content) {
+  const sections = core.pageSections(body);
+  const index = sections.findIndex((item) => item.anchor === anchor);
+  if (index < 0) throw mcpError('E_INVALID_INPUT', 'Unknown anchor.');
+  const spans = sectionSpans(body);
+  if (spans.length !== sections.length)
+    throw mcpError('E_MCP_OPERATION', 'Section spans and page sections are out of sync.');
+  const start = spans[index];
+  const next = spans[index + 1] ?? body.length;
+  const end = start + body.slice(start, next).replace(/\s+$/u, '').length;
+  return `${body.slice(0, start)}${toLf(content).replace(/\s+$/u, '')}${body.slice(end)}`;
 }
 const INDEX_CATEGORY_LINE = /^##\s+(.+)$/;
 const FENCE_OPEN = /^(`{3,}|~{3,})/;
-const PATCH_KEYS = new Set(['frontmatter', 'body', 'append']);
+const PATCH_KEYS = new Set(['frontmatter', 'body', 'append', 'section', 'content']);
 
 const PROVENANCE_KEYS = ['generated', 'status', 'sources', 'verified', 'stale_after'];
 function provenanceOf(frontmatter) {
@@ -348,6 +376,16 @@ function validatePatch(patch) {
     throw mcpError('E_INVALID_INPUT', 'patch.body must be a string.');
   if ('append' in patch && typeof patch.append !== 'string')
     throw mcpError('E_INVALID_INPUT', 'patch.append must be a string.');
+  if ('section' in patch && typeof patch.section !== 'string')
+    throw mcpError('E_INVALID_INPUT', 'patch.section must be a string.');
+  if ('content' in patch && typeof patch.content !== 'string')
+    throw mcpError('E_INVALID_INPUT', 'patch.content must be a string.');
+  const hasSection = 'section' in patch;
+  const hasContent = 'content' in patch;
+  if (hasSection !== hasContent)
+    throw mcpError('E_INVALID_INPUT', 'patch.section and patch.content are required together.');
+  if (hasSection && ('body' in patch || 'append' in patch))
+    throw mcpError('E_INVALID_INPUT', 'patch.section cannot be combined with body or append.');
 }
 async function readOptionalIndex(target) {
   try {
@@ -608,7 +646,13 @@ export function createServer(options) {
       throw error;
     }
   };
-  const writePageAtomic = (target, page) => replaceFile(target, (temp) => wiki.writePage(temp, page));
+  const writePageAtomic = (target, page, { crlf = false } = {}) =>
+    replaceFile(target, async (temp) => {
+      await wiki.writePage(temp, page);
+      if (!crlf) return;
+      const text = await readFile(temp, 'utf8');
+      await writeFile(temp, text.replace(/\r?\n/gu, '\r\n'), 'utf8');
+    });
   const writeIndexAtomic = (target, text) => replaceFile(target, (temp) => writeFile(temp, text, 'utf8'));
   const checkExpectedSha = async (target, expected) => {
     if (expected === undefined) return;
@@ -1217,7 +1261,7 @@ export function createServer(options) {
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const shownPath = `wiki/${normalized}`;
       if (wanted !== undefined) {
-        const section = core.pageSections(pageBody(raw)).find((item) => item.anchor === wanted);
+        const section = core.pageSections(core.parseFrontmatter(raw).body).find((item) => item.anchor === wanted);
         if (!section) throw mcpError('E_INVALID_INPUT', 'Unknown anchor.');
         const content = maxChars === undefined ? section.text : core.prefixKeepingPairs(section.text, maxChars);
         return {
@@ -1371,28 +1415,58 @@ export function createServer(options) {
           await checkExpectedSha(target, expectedSha256);
           const old = await wiki.readPage(target);
           let next;
+          let crlf = false;
           let parseErrors = [];
           if (patch !== undefined) validatePatch(patch);
+          if (
+            content !== undefined &&
+            patch !== null &&
+            typeof patch === 'object' &&
+            !Array.isArray(patch) &&
+            'section' in patch
+          )
+            throw mcpError('E_INVALID_INPUT', 'content cannot be combined with patch.section.');
           if (content !== undefined) {
             const parsed = core.parseFrontmatter(content);
             if (parsed.errors.length) throw mcpError('E_INVALID_INPUT', 'Page frontmatter is invalid.');
             parseErrors = parsed.errors;
             const existing = await existingFrontmatter(target);
-            next = { frontmatter: withReplacementProvenance(parsed.data, existing), body: parsed.body };
-          } else if (patch) {
-            const base = typeof patch.body === 'string' ? patch.body : old.body;
+            crlf = usesCrlf(content);
             next = {
-              frontmatter: {
-                ...old.frontmatter,
-                ...(patch.frontmatter && typeof patch.frontmatter === 'object' ? patch.frontmatter : {}),
-              },
-              body: base + (typeof patch.append === 'string' ? patch.append : ''),
+              frontmatter: withReplacementProvenance(parsed.data, existing),
+              body: toLf(parsed.body),
             };
+          } else if (patch) {
+            if ('section' in patch) {
+              // Raw text is needed because wiki.readPage trims the body;
+              // a section patch must keep the text outside the replaced span.
+              const raw = await readFile(target, 'utf8');
+              crlf = usesCrlf(raw);
+              next = {
+                frontmatter: withReplacementProvenance(
+                  {
+                    ...old.frontmatter,
+                    ...(patch.frontmatter && typeof patch.frontmatter === 'object' ? patch.frontmatter : {}),
+                  },
+                  old.frontmatter
+                ),
+                body: replaceSection(toLf(core.parseFrontmatter(raw).body), patch.section, patch.content),
+              };
+            } else {
+              const base = typeof patch.body === 'string' ? patch.body : old.body;
+              next = {
+                frontmatter: {
+                  ...old.frontmatter,
+                  ...(patch.frontmatter && typeof patch.frontmatter === 'object' ? patch.frontmatter : {}),
+                },
+                body: base + (typeof patch.append === 'string' ? patch.append : ''),
+              };
+            }
           } else throw mcpError('E_INVALID_INPUT', 'content or patch is required.');
           const output = serializePage(next);
           checkWrite(`wiki/${normalized}`, output);
           if (options.dryRun !== true) {
-            await writePageAtomic(target, next);
+            await writePageAtomic(target, next, { crlf });
             await logEntry('update-page', `wiki/${normalized}`, note);
           }
           return {
