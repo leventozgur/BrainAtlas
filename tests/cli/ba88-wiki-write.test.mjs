@@ -38,6 +38,11 @@ async function fixture(t) {
   );
   await write(vault, 'wiki/log.md', '# Log\n');
   await write(vault, 'wiki/concepts/alpha.md', page('Alpha'));
+  const config = defaultConfig('lite');
+  config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
+  const configFile = join(home, 'brainatlas.json');
+  await writeFile(configFile, JSON.stringify(config));
   const env = cleanEnv({
     HOME: home,
     XDG_CONFIG_HOME: join(home, 'config'),
@@ -45,6 +50,7 @@ async function fixture(t) {
     XDG_STATE_HOME: join(home, 'state'),
     BRAINATLAS_PLATFORM: 'linux',
     BRAINATLAS_OFFLINE: '1',
+    BRAINATLAS_CONFIG: configFile,
     BRAINATLAS_VAULT: vault,
     PATH: process.env.PATH || '/usr/bin:/bin',
   });
@@ -107,6 +113,7 @@ test('write reads standard input, creates the page, logs one write-page entry an
     updated: false,
     dryRun: false,
     okfFindings: [],
+    linkFindings: [],
   });
   assert.match(await readFile(join(f.vault, 'wiki/concepts/example.md'), 'utf8'), /# Example/u);
   const log = await readFile(join(f.vault, 'wiki/log.md'), 'utf8');
@@ -180,6 +187,7 @@ test('write on a TTY fails without waiting, and an injected stdin string is used
     updated: false,
     dryRun: false,
     okfFindings: [],
+    linkFindings: [],
   });
 });
 
@@ -221,6 +229,7 @@ test('--dry-run with --expect-sha256 still checks the hash but returns no sha256
     updated: true,
     dryRun: true,
     okfFindings: [],
+    linkFindings: [],
   });
   assert.equal(Object.hasOwn(dry.value, 'sha256'), false, 'no new bytes, so no hash');
   const mismatch = f.json(['write', 'concepts/alpha.md', '--dry-run', '--expect-sha256', 'f'.repeat(64)], {
@@ -283,6 +292,7 @@ test('--dry-run runs the checks and writes no page, index, log line, temp file o
     updated: false,
     dryRun: true,
     okfFindings: [],
+    linkFindings: [],
   });
   const indexDry = f.json(['reindex', '--dry-run']);
   assert.equal(indexDry.status, 0, indexDry.stderr);
@@ -358,6 +368,7 @@ test('a vault without wiki/ succeeds in dry-run and is left unchanged', async (t
     updated: false,
     dryRun: true,
     okfFindings: [],
+    linkFindings: [],
   });
   const reindex = f.json(['reindex', '--dry-run'], { env });
   assert.equal(reindex.status, 0, reindex.stderr);

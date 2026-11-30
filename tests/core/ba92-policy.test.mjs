@@ -176,6 +176,29 @@ test('previous released policy text with a user section upgrades and the user by
   assert.ok(text.endsWith(user));
 });
 
+test('the previous current policy text and its managed block upgrade to the logNote wording', async (t) => {
+  const current = await template('templates/policy/AGENTS.md');
+  const oldLine =
+    '- Add or update knowledge only when there is a verified, reusable finding. Preserve superseded history, update the index, and append a log entry.';
+  const newLine =
+    '- Add or update knowledge only when there is a verified, reusable finding. Preserve superseded history. Write tools update the index for new pages and append the log entry themselves; pass a one-line `logNote` describing the change instead of editing `wiki/log.md`.';
+  assert.ok(current.includes(newLine));
+  assert.equal(current.includes(oldLine), false);
+  const old = current.replace(newLine, oldLine);
+  assert.ok(POLICY_HASHES[2].includes(sha256(old)));
+  for (const source of [
+    old,
+    `<!-- brainatlas:managed v=2 sha256=${sha256(old)} -->\n${old}\n<!-- /brainatlas:managed -->\n`,
+  ]) {
+    const dir = await vault(t);
+    await writeFile(join(dir, 'AGENTS.md'), source);
+    const result = await refreshVaultPolicy({ vaultDir: dir });
+    assert.equal(result.needsConfirmation, false);
+    assert.equal(result.changes[0].action, 'update');
+    assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), managedPolicyBlock(current));
+  }
+});
+
 test('unknown text without a block needs --force, which keeps it below the block', async (t) => {
   const dir = await vault(t);
   const file = join(dir, 'AGENTS.md');

@@ -14,7 +14,7 @@ export const SERVER_ROOT =
   TARGET === 'main' ? resolve(process.env.BA14_MAIN_ROOT || join(ROOT, '..', '..', 'BrainAtlas')) : ROOT;
 export const SECRET = ['sk', 'proj-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'].join('-');
 
-export async function startServer(t, { files = {}, links = {} } = {}) {
+export async function startServer(t, { files = {}, links = {}, requireExpectedSha } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'ba14-accept-'));
   const home = join(dir, 'home');
   const vault = join(dir, 'vault');
@@ -33,6 +33,7 @@ export async function startServer(t, { files = {}, links = {} } = {}) {
   const config = defaultConfig('lite');
   config.vault.path = vault;
   config.readOnly = false;
+  if (requireExpectedSha !== undefined) config.writes = { requireExpectedSha };
   const configFile = join(dir, 'config.json');
   await writeFile(configFile, JSON.stringify(config));
   const transport = new StdioClientTransport({

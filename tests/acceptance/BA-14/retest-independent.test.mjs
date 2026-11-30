@@ -248,7 +248,7 @@ const parsedBody = async (f) =>
   (await readFile(join(f.wiki, PAGE_PATH), 'utf8')).split('---\n').slice(2).join('---\n').trim();
 
 test('PA1: body then append are applied in order and the old body is gone (exact bytes)', async (t) => {
-  const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
   assert.equal(
     okJson(await call(f.client, 'wiki_update_page', { path: PAGE_PATH, patch: { body: 'B', append: '\nA' } })).updated,
     true
@@ -257,7 +257,7 @@ test('PA1: body then append are applied in order and the old body is gone (exact
 });
 
 test('PA2: frontmatter, body and append together: frontmatter merges, body is replaced then appended', async (t) => {
-  const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
   assert.equal(
     okJson(
       await call(f.client, 'wiki_update_page', {
@@ -274,7 +274,7 @@ test('PA2: frontmatter, body and append together: frontmatter merges, body is re
 });
 
 test('PA3: frontmatter and append only: the existing body is kept and the appended text follows it', async (t) => {
-  const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
   assert.equal(
     okJson(
       await call(f.client, 'wiki_update_page', {
@@ -288,7 +288,7 @@ test('PA3: frontmatter and append only: the existing body is kept and the append
 });
 
 test('PA4: empty body string with append yields only the appended text', async (t) => {
-  const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
   assert.equal(
     okJson(await call(f.client, 'wiki_update_page', { path: PAGE_PATH, patch: { body: '', append: 'Z' } })).updated,
     true
@@ -297,7 +297,7 @@ test('PA4: empty body string with append yields only the appended text', async (
 });
 
 test('PA5: secret-shaped text in append is refused with E_SECRET_DETECTED; the page and log are unchanged', async (t) => {
-  const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
   const before = await snapshot(f.vault);
   const logBefore = await logCount(f.wiki, 'update-page');
   const r = await call(f.client, 'wiki_update_page', {
@@ -321,7 +321,7 @@ const PA6_CASES = [
 ];
 for (const [label, raw] of PA6_CASES) {
   test(`PA6 (${label}): unknown patch key is refused with E_INVALID_INPUT, no echo, nothing written or logged`, async (t) => {
-    const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+    const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
     const before = await snapshot(f.vault);
     const logBefore = await logCount(f.wiki, 'update-page');
     const r = await call(f.client, 'wiki_update_page', { path: PAGE_PATH, patch: JSON.parse(raw) });

@@ -61,6 +61,7 @@ export const POLICY_HASHES = Object.freeze({
     '2bf578ecbdcc202c04adf06b33116066181537211726d1a35199311850566234',
     '0661b8fddf8a2c74100a44aa07b5506932efd50c3cf7d85db1b679a9b8aca6ee',
     '44b470b59da25a993ec9c08c631cf14a60cdf0b729a2fdf441a15bdd90bf591f',
+    '8cbe39f4ec91c31c0ce078e4aa07b87996af74e29e4f6108688c2bcbc09c0b37',
   ]),
 });
 

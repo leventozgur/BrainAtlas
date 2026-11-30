@@ -22,6 +22,7 @@ async function fixture(t) {
   await writeFile(resolve(vault, 'wiki/entities/sample-01.md'), original);
   const config = defaultConfig('lite');
   config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
   const configFile = resolve(home, 'config.json');
   await writeFile(configFile, JSON.stringify(config));
   const transport = new StdioClientTransport({

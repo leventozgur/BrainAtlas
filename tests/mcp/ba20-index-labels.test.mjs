@@ -125,6 +125,45 @@ test('BA20-LABEL4: wiki_create_entity and wiki_create_concept with line breaks i
     {
       path: 'wiki/entities/yeni-ad.md',
       created: true,
+      okfFindings: [
+        {
+          path: 'wiki/entities/yeni-ad.md',
+          rule: 'required.status',
+          severity: 'warn',
+          message: "Required field 'status' is missing.",
+        },
+        {
+          path: 'wiki/entities/yeni-ad.md',
+          rule: 'required.sources',
+          severity: 'warn',
+          message: "Required field 'sources' is missing.",
+        },
+        {
+          path: 'wiki/entities/yeni-ad.md',
+          rule: 'required.verified',
+          severity: 'warn',
+          message: "Required field 'verified' is missing.",
+        },
+        {
+          path: 'wiki/entities/yeni-ad.md',
+          rule: 'required.stale_after',
+          severity: 'warn',
+          message: "Required field 'stale_after' is missing.",
+        },
+        {
+          path: 'wiki/entities/yeni-ad.md',
+          rule: 'recommended.aliases',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a aliases list.',
+        },
+        {
+          path: 'wiki/entities/yeni-ad.md',
+          rule: 'recommended.keywords',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a keywords list.',
+        },
+      ],
+      linkFindings: [],
     }
   );
   assert.deepEqual(
@@ -132,6 +171,45 @@ test('BA20-LABEL4: wiki_create_entity and wiki_create_concept with line breaks i
     {
       path: 'wiki/concepts/kav-ram-sozu.md',
       created: true,
+      okfFindings: [
+        {
+          path: 'wiki/concepts/kav-ram-sozu.md',
+          rule: 'required.status',
+          severity: 'warn',
+          message: "Required field 'status' is missing.",
+        },
+        {
+          path: 'wiki/concepts/kav-ram-sozu.md',
+          rule: 'required.sources',
+          severity: 'warn',
+          message: "Required field 'sources' is missing.",
+        },
+        {
+          path: 'wiki/concepts/kav-ram-sozu.md',
+          rule: 'required.verified',
+          severity: 'warn',
+          message: "Required field 'verified' is missing.",
+        },
+        {
+          path: 'wiki/concepts/kav-ram-sozu.md',
+          rule: 'required.stale_after',
+          severity: 'warn',
+          message: "Required field 'stale_after' is missing.",
+        },
+        {
+          path: 'wiki/concepts/kav-ram-sozu.md',
+          rule: 'recommended.aliases',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a aliases list.',
+        },
+        {
+          path: 'wiki/concepts/kav-ram-sozu.md',
+          rule: 'recommended.keywords',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a keywords list.',
+        },
+      ],
+      linkFindings: [],
     }
   );
   const text = await f.readIndex();

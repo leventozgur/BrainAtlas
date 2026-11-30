@@ -99,7 +99,7 @@ test('R1: hand-written summaries, tags, notes, paragraphs and sub-headings survi
 });
 
 test('R2: unknown patch key is refused with E_INVALID_INPUT and leaves file and log untouched (brief bug 2)', async (t) => {
-  const f = await startServer(t, { files: { 'entities/p.md': page('title: Eski Başlık') } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { 'entities/p.md': page('title: Eski Başlık') } });
   const before = await snapshot(f.vault);
   refused(
     await call(f.client, 'wiki_update_page', { path: 'entities/p.md', patch: { title: 'MARK-R2' } }),

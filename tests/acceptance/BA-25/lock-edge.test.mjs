@@ -141,7 +141,7 @@ test('a live fresh lock makes writes fail with E_BUSY, writes nothing, and keeps
 });
 
 test('no lock file remains after successful and failed calls, including internal failures inside the lock', async (t) => {
-  const f = await makeFixture(t);
+  const f = await makeFixture(t, { requireExpectedSha: false });
   const c = await openClient(t, WT, f);
   const noLock = () => assert.equal(existsSync(f.lockFile), false, 'lock file must not remain');
   const run = async (name, args) => {

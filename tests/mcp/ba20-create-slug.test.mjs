@@ -97,6 +97,45 @@ test('BA20-SLUG4: a name with at least one ASCII letter or digit is still create
   assert.deepEqual(await ok(f.client, 'wiki_create', { type: 'entity', name: 'Ad\u0001', content: 'Gövde.\n' }), {
     path: 'wiki/entities/ad.md',
     created: true,
+    okfFindings: [
+      {
+        path: 'wiki/entities/ad.md',
+        rule: 'required.status',
+        severity: 'warn',
+        message: "Required field 'status' is missing.",
+      },
+      {
+        path: 'wiki/entities/ad.md',
+        rule: 'required.sources',
+        severity: 'warn',
+        message: "Required field 'sources' is missing.",
+      },
+      {
+        path: 'wiki/entities/ad.md',
+        rule: 'required.verified',
+        severity: 'warn',
+        message: "Required field 'verified' is missing.",
+      },
+      {
+        path: 'wiki/entities/ad.md',
+        rule: 'required.stale_after',
+        severity: 'warn',
+        message: "Required field 'stale_after' is missing.",
+      },
+      {
+        path: 'wiki/entities/ad.md',
+        rule: 'recommended.aliases',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a aliases list.',
+      },
+      {
+        path: 'wiki/entities/ad.md',
+        rule: 'recommended.keywords',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a keywords list.',
+      },
+    ],
+    linkFindings: [],
   });
   assert.deepEqual(await listDir(resolve(f.wiki, 'entities')), ['ad.md']);
 });

@@ -17,9 +17,9 @@ const ALLOWED_OPTIONS = {
   list: new Set(['--type']),
   status: new Set(),
   lint: new Set(),
-  write: new Set(['--dry-run', '--expect-sha256']),
-  update: new Set(['--append', '--expect-sha256', '--frontmatter-json', '--dry-run']),
-  create: new Set(['--dry-run']),
+  write: new Set(['--dry-run', '--expect-sha256', '--log-note']),
+  update: new Set(['--append', '--section', '--expect-sha256', '--frontmatter-json', '--dry-run', '--log-note']),
+  create: new Set(['--dry-run', '--log-note']),
   link: new Set(['--dry-run']),
   reindex: new Set(['--dry-run']),
 };
@@ -131,15 +131,19 @@ export function parseWikiArguments(argv) {
   } else if (sub === 'write') {
     args.path = positional[0];
     if (options['--expect-sha256'] !== undefined) args.expectedSha256 = shaOption(options['--expect-sha256']);
+    if (options['--log-note'] !== undefined) args.logNote = options['--log-note'];
   } else if (sub === 'update') {
     args.path = positional[0];
     args.append = options['--append'] === true;
+    if (options['--section'] !== undefined) args.section = options['--section'];
     if (options['--expect-sha256'] !== undefined) args.expectedSha256 = shaOption(options['--expect-sha256']);
     if (options['--frontmatter-json'] !== undefined)
       args.frontmatter = frontmatterOption(options['--frontmatter-json']);
+    if (options['--log-note'] !== undefined) args.logNote = options['--log-note'];
   } else if (sub === 'create') {
     args.type = positional[0];
     args.name = positional.slice(1).join(' ');
+    if (options['--log-note'] !== undefined) args.logNote = options['--log-note'];
   } else if (sub === 'link') {
     args.path = positional[0];
   } else if (sub === 'list' && options['--type'] !== undefined) {
@@ -210,17 +214,28 @@ export async function runWikiCommand(argv, { env = process.env, stdin = process.
     }
   } else if (sub === 'update') {
     const text = await readPageContent(stdin, sub);
-    const patch = args.append === true ? { append: text } : { body: text };
+    const patch =
+      args.section !== undefined
+        ? { section: args.section, content: text }
+        : args.append === true
+          ? { append: text }
+          : { body: text };
     if (args.frontmatter !== undefined) patch.frontmatter = args.frontmatter;
     args.patch = patch;
     delete args.append;
+    delete args.section;
     delete args.frontmatter;
   } else if (sub === 'create') {
     args.content = await readPageContent(stdin, sub, true);
   }
   if (changes && dryRun) options.dryRun = true;
   const result = await callToolInProcess({ ...options, surface: 'cli' }, TOOL_FOR[sub], args);
-  if (result.isError) throw toolFailure(result.text, result.cause);
+  if (result.isError) {
+    const refused = toolFailure(result.text, result.cause);
+    if (refused.code === 'E_SHA_REQUIRED')
+      refused.message = 'Run brainatlas wiki read <path> first, then pass its sha256 as expectedSha256.';
+    throw refused;
+  }
   let value;
   try {
     value = JSON.parse(result.text);
@@ -234,10 +249,11 @@ export async function runWikiCommand(argv, { env = process.env, stdin = process.
       created: value.created === true,
       updated: value.created !== true,
       dryRun,
-      okfFindings,
+      okfFindings: Array.isArray(value.okfFindings) ? value.okfFindings : okfFindings,
     };
     if (args.expectedSha256 !== undefined && value.sha256 !== undefined) output.sha256 = value.sha256;
     if (Array.isArray(value.warnings)) output.warnings = value.warnings;
+    output.linkFindings = Array.isArray(value.linkFindings) ? value.linkFindings : [];
     return { sub, value: output };
   }
   if (sub === 'update') {

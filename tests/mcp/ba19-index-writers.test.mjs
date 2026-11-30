@@ -83,6 +83,45 @@ test('BA19-CREATE1: wiki_create_entity keeps a hand-edited index byte for byte a
   assert.deepEqual(await ok(f.client, 'wiki_create', { type: 'entity', name: 'Yeni Varlik', content: 'Gövde.' }), {
     path: 'wiki/entities/yeni-varlik.md',
     created: true,
+    okfFindings: [
+      {
+        path: 'wiki/entities/yeni-varlik.md',
+        rule: 'required.status',
+        severity: 'warn',
+        message: "Required field 'status' is missing.",
+      },
+      {
+        path: 'wiki/entities/yeni-varlik.md',
+        rule: 'required.sources',
+        severity: 'warn',
+        message: "Required field 'sources' is missing.",
+      },
+      {
+        path: 'wiki/entities/yeni-varlik.md',
+        rule: 'required.verified',
+        severity: 'warn',
+        message: "Required field 'verified' is missing.",
+      },
+      {
+        path: 'wiki/entities/yeni-varlik.md',
+        rule: 'required.stale_after',
+        severity: 'warn',
+        message: "Required field 'stale_after' is missing.",
+      },
+      {
+        path: 'wiki/entities/yeni-varlik.md',
+        rule: 'recommended.aliases',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a aliases list.',
+      },
+      {
+        path: 'wiki/entities/yeni-varlik.md',
+        rule: 'recommended.keywords',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a keywords list.',
+      },
+    ],
+    linkFindings: [],
   });
   assert.equal(await f.readIndex(), HAND_EDITED_AFTER_CREATE);
 });

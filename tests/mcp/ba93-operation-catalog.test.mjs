@@ -36,6 +36,7 @@ async function fixture(t, { readOnly = false } = {}) {
   const config = defaultConfig('lite');
   config.vault.path = vault;
   config.readOnly = readOnly;
+  config.writes = { requireExpectedSha: false };
   const options = {
     config,
     paths: { vaultDir: vault, stateDir: join(home, 'state') },
@@ -125,13 +126,97 @@ test('wiki_create keeps the old entity and concept behaviour, including errors',
     name: 'New Entity',
     content: '---\nsummary: A summary\n---\nBody.',
   });
-  assert.deepEqual(entity, { path: 'wiki/entities/new-entity.md', created: true });
+  assert.deepEqual(entity, {
+    path: 'wiki/entities/new-entity.md',
+    created: true,
+    okfFindings: [
+      {
+        path: 'wiki/entities/new-entity.md',
+        rule: 'required.status',
+        severity: 'warn',
+        message: "Required field 'status' is missing.",
+      },
+      {
+        path: 'wiki/entities/new-entity.md',
+        rule: 'required.sources',
+        severity: 'warn',
+        message: "Required field 'sources' is missing.",
+      },
+      {
+        path: 'wiki/entities/new-entity.md',
+        rule: 'required.verified',
+        severity: 'warn',
+        message: "Required field 'verified' is missing.",
+      },
+      {
+        path: 'wiki/entities/new-entity.md',
+        rule: 'required.stale_after',
+        severity: 'warn',
+        message: "Required field 'stale_after' is missing.",
+      },
+      {
+        path: 'wiki/entities/new-entity.md',
+        rule: 'recommended.aliases',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a aliases list.',
+      },
+      {
+        path: 'wiki/entities/new-entity.md',
+        rule: 'recommended.keywords',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a keywords list.',
+      },
+    ],
+    linkFindings: [],
+  });
   const concept = await ok(f.options, 'wiki_create', {
     type: 'concept',
     name: 'New Concept',
     content: 'Concept body.',
   });
-  assert.deepEqual(concept, { path: 'wiki/concepts/new-concept.md', created: true });
+  assert.deepEqual(concept, {
+    path: 'wiki/concepts/new-concept.md',
+    created: true,
+    okfFindings: [
+      {
+        path: 'wiki/concepts/new-concept.md',
+        rule: 'required.status',
+        severity: 'warn',
+        message: "Required field 'status' is missing.",
+      },
+      {
+        path: 'wiki/concepts/new-concept.md',
+        rule: 'required.sources',
+        severity: 'warn',
+        message: "Required field 'sources' is missing.",
+      },
+      {
+        path: 'wiki/concepts/new-concept.md',
+        rule: 'required.verified',
+        severity: 'warn',
+        message: "Required field 'verified' is missing.",
+      },
+      {
+        path: 'wiki/concepts/new-concept.md',
+        rule: 'required.stale_after',
+        severity: 'warn',
+        message: "Required field 'stale_after' is missing.",
+      },
+      {
+        path: 'wiki/concepts/new-concept.md',
+        rule: 'recommended.aliases',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a aliases list.',
+      },
+      {
+        path: 'wiki/concepts/new-concept.md',
+        rule: 'recommended.keywords',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a keywords list.',
+      },
+    ],
+    linkFindings: [],
+  });
   const entityFile = await readFile(join(f.vault, 'wiki/entities/new-entity.md'), 'utf8');
   assert.match(entityFile, /^type: entity$/m);
   assert.match(entityFile, /^title: New Entity$/m);
