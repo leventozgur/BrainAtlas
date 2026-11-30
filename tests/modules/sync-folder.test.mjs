@@ -166,7 +166,7 @@ test('activation wires selected folder transport and the manifest declares its d
       manifest,
       {
         name: 'sync-engine',
-        version: '0.1.0-rc.22',
+        version: '0.1.0-rc.23',
         description: 'engine',
         requires: [],
         provides: ['sync'],
