@@ -39,6 +39,51 @@ for (const [label, raw] of PROTO_CASES) {
     assert.deepEqual(okJson(await call(f.client, 'wiki_update_page', { path: PAGE_PATH, patch: { body: 'Sonra' } })), {
       path: 'wiki/entities/p.md',
       updated: true,
+      okfFindings: [
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.generated',
+          severity: 'warn',
+          message: "Required field 'generated' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.sources',
+          severity: 'warn',
+          message: "Required field 'sources' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.verified',
+          severity: 'warn',
+          message: "Required field 'verified' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.stale_after',
+          severity: 'warn',
+          message: "Required field 'stale_after' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'status.invalid',
+          severity: 'error',
+          message: 'Status is not a supported value.',
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'recommended.aliases',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a aliases list.',
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'recommended.keywords',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a keywords list.',
+        },
+      ],
+      linkFindings: [],
     });
     assert.match(await readFile(join(f.wiki, PAGE_PATH), 'utf8'), /Sonra/);
   });

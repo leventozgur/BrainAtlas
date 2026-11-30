@@ -237,10 +237,11 @@ export async function runWikiCommand(argv, { env = process.env, stdin = process.
       created: value.created === true,
       updated: value.created !== true,
       dryRun,
-      okfFindings,
+      okfFindings: Array.isArray(value.okfFindings) ? value.okfFindings : okfFindings,
     };
     if (args.expectedSha256 !== undefined && value.sha256 !== undefined) output.sha256 = value.sha256;
     if (Array.isArray(value.warnings)) output.warnings = value.warnings;
+    output.linkFindings = Array.isArray(value.linkFindings) ? value.linkFindings : [];
     return { sub, value: output };
   }
   if (sub === 'update') {

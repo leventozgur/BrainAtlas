@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep, posix } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, posix, win32 } from 'node:path';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { chmod, lstat, readFile, readdir, realpath, rename, stat, unlink, writeFile, mkdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -505,6 +505,51 @@ export function createServer(options) {
         throw mcpError('E_PATH_ESCAPE', 'Path is outside the Wiki.');
     }
     return { normalized, target: checked };
+  };
+  const LINK_FRAGMENT = /(\]\(\s*[^)\s]*?\.md)[?#][^)]*(\))/gu;
+  const wikiFileExists = async (rel, raw) => {
+    if ([rel, raw].some((value) => value.includes('\\') || value.includes('\0'))) return false;
+    if ([rel, raw].some((value) => posix.isAbsolute(value) || win32.isAbsolute(value))) return false;
+    let root;
+    try {
+      root = await realpath(wikiDir);
+    } catch {
+      return false;
+    }
+    const resolved = resolve(root, rel);
+    const inside = relative(root, resolved);
+    if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return false;
+    const parts = inside.split(sep);
+    let current = root;
+    for (const [index, part] of parts.entries()) {
+      current = join(current, part);
+      let info;
+      try {
+        info = await lstat(current);
+      } catch {
+        return false;
+      }
+      if (info.isSymbolicLink()) return false;
+      if (index === parts.length - 1) return info.isFile();
+      if (!info.isDirectory()) return false;
+    }
+    return false;
+  };
+  const linkFindingsFor = async (rel, body, created = []) => {
+    const createdTargets = new Set(created);
+    const seen = new Set();
+    const findings = [];
+    const content = String(body ?? '').replace(LINK_FRAGMENT, '$1$2');
+    for (const { target: raw } of wiki.getPageLinksDetailed(content)) {
+      if (raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/iu.test(raw)) continue;
+      const target = posix.normalize(posix.join(posix.dirname(rel), raw));
+      if (seen.has(target)) continue;
+      seen.add(target);
+      if (target === rel || createdTargets.has(target)) continue;
+      if (await wikiFileExists(target, raw)) continue;
+      findings.push({ target, severity: 'error', rule: 'broken-link' });
+    }
+    return findings;
   };
   const contentFilter = core.secretFilterEnabled(config);
   const checkWrite = (rel, content) => {
@@ -1280,17 +1325,30 @@ export function createServer(options) {
               await logEntry('update-index', 'wiki/index.md');
             }
           }
+          const okfFindings = core.checkPage({
+            path: `wiki/${normalized}`,
+            data: frontmatter,
+            body: parsed.body,
+            errors: parsed.errors,
+          });
+          const linkFindings = await linkFindingsFor(normalized, parsed.body, [
+            normalized,
+            ...(indexOutput === undefined ? [] : ['index.md']),
+          ]);
           const sha256 = expectedSha256 === undefined || options.dryRun === true ? undefined : await fileSha(target);
-          return { created, sha256, indexed };
+          return { created, sha256, indexed, okfFindings, linkFindings };
         };
         if (options.dryRun === true) await dryRunWikiCheck();
-        const { created, sha256, indexed } = options.dryRun === true ? await work() : await writeLocked(work);
+        const { created, sha256, indexed, okfFindings, linkFindings } =
+          options.dryRun === true ? await work() : await writeLocked(work);
         if (options.dryRun !== true) await afterWrite();
         return {
           path: `wiki/${normalized}`,
           written: true,
           created,
           ...(indexed ? { indexed: true } : {}),
+          okfFindings,
+          linkFindings,
           ...(options.dryRun === true ? { dryRun: true } : {}),
           ...(sha256 === undefined ? {} : { sha256 }),
           ...(warnings.length ? { warnings } : {}),
@@ -1313,10 +1371,12 @@ export function createServer(options) {
           await checkExpectedSha(target, expectedSha256);
           const old = await wiki.readPage(target);
           let next;
+          let parseErrors = [];
           if (patch !== undefined) validatePatch(patch);
           if (content !== undefined) {
             const parsed = core.parseFrontmatter(content);
             if (parsed.errors.length) throw mcpError('E_INVALID_INPUT', 'Page frontmatter is invalid.');
+            parseErrors = parsed.errors;
             const existing = await existingFrontmatter(target);
             next = { frontmatter: withReplacementProvenance(parsed.data, existing), body: parsed.body };
           } else if (patch) {
@@ -1335,14 +1395,25 @@ export function createServer(options) {
             await writePageAtomic(target, next);
             await logEntry('update-page', `wiki/${normalized}`, note);
           }
-          return expectedSha256 === undefined || options.dryRun === true ? undefined : fileSha(target);
+          return {
+            sha256: expectedSha256 === undefined || options.dryRun === true ? undefined : await fileSha(target),
+            okfFindings: core.checkPage({
+              path: `wiki/${normalized}`,
+              data: next.frontmatter,
+              body: next.body,
+              errors: parseErrors,
+            }),
+            linkFindings: await linkFindingsFor(normalized, next.body),
+          };
         };
         if (options.dryRun === true) await dryRunWikiCheck();
-        const sha256 = options.dryRun === true ? await work() : await writeLocked(work);
+        const { sha256, okfFindings, linkFindings } = options.dryRun === true ? await work() : await writeLocked(work);
         if (options.dryRun !== true) await afterWrite();
         return {
           path: `wiki/${normalized}`,
           updated: true,
+          okfFindings,
+          linkFindings,
           ...(sha256 === undefined ? {} : { sha256 }),
           ...(options.dryRun === true ? { dryRun: true } : {}),
         };
@@ -1401,14 +1472,19 @@ export function createServer(options) {
           await writeIndexAtomic(indexTarget, indexOutput);
           await logEntry(`create-${type}`, `wiki/${rel}`, note);
         }
+        return {
+          okfFindings: core.checkPage({ path: `wiki/${rel}`, data: frontmatter, body, errors: parsed.errors }),
+          linkFindings: await linkFindingsFor(rel, body, [rel, 'index.md']),
+        };
       };
       if (options.dryRun === true) await dryRunWikiCheck();
-      if (options.dryRun === true) await work();
-      else await writeLocked(work);
+      const { okfFindings, linkFindings } = await (options.dryRun === true ? work() : writeLocked(work));
       if (options.dryRun !== true) await afterWrite();
       return {
         path: `wiki/${rel}`,
         created: true,
+        okfFindings,
+        linkFindings,
         ...(warnings.length ? { warnings } : {}),
         ...(options.dryRun === true ? { dryRun: true } : {}),
       };

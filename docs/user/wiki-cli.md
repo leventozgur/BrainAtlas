@@ -66,11 +66,18 @@ is `E_CONFLICT` and nothing is written. `--vault`/`BRAINATLAS_VAULT` choose the 
 A successful write appends exactly one `write-page` entry to `wiki/log.md`. With `--json` the output is:
 
 ```json
-{ "ok": true, "path": "wiki/concepts/example.md", "created": true, "updated": false, "dryRun": false, "okfFindings": [] }
+{ "ok": true, "path": "wiki/concepts/example.md", "created": true, "updated": false, "dryRun": false, "okfFindings": [], "linkFindings": [] }
 ```
 
 `sha256` is added when `--expect-sha256` was given. `created` is true when the page did not exist before; `updated` is
 its negation. Without `--json` the command prints `Wrote wiki/<path> (created|updated).` and one line per OKF finding.
+
+When the written body has local Markdown links that do not resolve, `--json` output carries them in `linkFindings`, one
+item per distinct target: `{ "target": "concepts/missing.md", "severity": "error", "rule": "broken-link" }`. Targets resolve
+from the page's folder; `#fragment` and `?query` are stripped, and external URLs, `#anchor`-only links and non-`.md`
+targets are ignored. A link to the page itself is not broken. `linkFindings` is always present (`[]` when clean); the MCP
+write tool returns the same array. Findings never block the write. `okfFindings` is the array the write tool returned for
+the page as stored.
 
 `--log-note TEXT` stores a one-line description in that call's own log record:
 `- <ISO> {"action":"write-page","path":"wiki/concepts/example.md","note":"<note>"}`. The note is trimmed and must be
