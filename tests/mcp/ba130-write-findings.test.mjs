@@ -24,6 +24,7 @@ async function fixture(t) {
   await writeFile(join(wiki, 'concepts/existing.md'), '---\ntitle: Existing\n---\nBody.\n');
   const config = defaultConfig('lite');
   config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
   const options = {
     config,
     paths: { vaultDir: vault, stateDir: join(home, 'state') },

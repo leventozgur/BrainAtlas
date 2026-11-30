@@ -21,6 +21,7 @@ async function fixture(t, { index = INDEX } = {}) {
   await writeFile(join(wiki, 'log.md'), '# Wiki log\n');
   const config = defaultConfig('lite');
   config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
   const options = {
     config,
     paths: { vaultDir: vault, stateDir: join(home, 'state') },

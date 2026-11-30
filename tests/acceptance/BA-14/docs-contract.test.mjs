@@ -61,7 +61,7 @@ test('contract example: update_index return shape has exactly the three document
 });
 
 test('contract claim: refused patch leaves no trace in files or log', async (t) => {
-  const f = await startServer(t, { files: { 'entities/a.md': '---\ntitle: A\n---\nA.\n' } });
+  const f = await startServer(t, { requireExpectedSha: false, files: { 'entities/a.md': '---\ntitle: A\n---\nA.\n' } });
   const before = await snapshot(f.vault);
   refused(await call(f.client, 'wiki_update_page', { path: 'entities/a.md', patch: { nope: 'x' } }), 'E_INVALID_INPUT');
   assert.deepEqual(await snapshot(f.vault), before);

@@ -22,6 +22,7 @@ async function fixture(t) {
   await initVault(vault);
   const config = defaultConfig('lite');
   config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
   const configFile = join(home, 'brainatlas.json');
   await writeFile(configFile, JSON.stringify(config));
   const cliEnv = cleanEnv({

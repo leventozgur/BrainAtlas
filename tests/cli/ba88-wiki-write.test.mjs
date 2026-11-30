@@ -38,6 +38,11 @@ async function fixture(t) {
   );
   await write(vault, 'wiki/log.md', '# Log\n');
   await write(vault, 'wiki/concepts/alpha.md', page('Alpha'));
+  const config = defaultConfig('lite');
+  config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
+  const configFile = join(home, 'brainatlas.json');
+  await writeFile(configFile, JSON.stringify(config));
   const env = cleanEnv({
     HOME: home,
     XDG_CONFIG_HOME: join(home, 'config'),
@@ -45,6 +50,7 @@ async function fixture(t) {
     XDG_STATE_HOME: join(home, 'state'),
     BRAINATLAS_PLATFORM: 'linux',
     BRAINATLAS_OFFLINE: '1',
+    BRAINATLAS_CONFIG: configFile,
     BRAINATLAS_VAULT: vault,
     PATH: process.env.PATH || '/usr/bin:/bin',
   });

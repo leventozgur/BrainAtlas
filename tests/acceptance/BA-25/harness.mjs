@@ -20,7 +20,7 @@ export const secret = () => ['sk', 'proj-abcdefghijklmnopqrstuvwxyz0123456789ABC
 export const page = (title, body, extra = '') =>
   `---\ntype: concept\ntitle: ${title}\nstatus: active\n${extra}---\n${body}\n`;
 
-export async function makeFixture(t, { readOnly = false } = {}) {
+export async function makeFixture(t, { readOnly = false, requireExpectedSha } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'ba25-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
@@ -30,6 +30,7 @@ export async function makeFixture(t, { readOnly = false } = {}) {
   const config = defaultConfig('lite');
   config.vault.path = vault;
   config.readOnly = readOnly;
+  if (requireExpectedSha !== undefined) config.writes = { requireExpectedSha };
   const configFile = join(dir, 'config.json');
   await writeFile(configFile, JSON.stringify(config));
   const env = clockShiftEnv({

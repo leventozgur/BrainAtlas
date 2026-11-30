@@ -230,7 +230,12 @@ export async function runWikiCommand(argv, { env = process.env, stdin = process.
   }
   if (changes && dryRun) options.dryRun = true;
   const result = await callToolInProcess({ ...options, surface: 'cli' }, TOOL_FOR[sub], args);
-  if (result.isError) throw toolFailure(result.text, result.cause);
+  if (result.isError) {
+    const refused = toolFailure(result.text, result.cause);
+    if (refused.code === 'E_SHA_REQUIRED')
+      refused.message = 'Run brainatlas wiki read <path> first, then pass its sha256 as expectedSha256.';
+    throw refused;
+  }
   let value;
   try {
     value = JSON.parse(result.text);

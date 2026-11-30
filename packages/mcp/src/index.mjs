@@ -92,6 +92,8 @@ function asText(error, onUnexpected) {
         error.message === 'planning/backlog.md is missing.'))
   )
     return `${error.code}: ${error.message}`;
+  if (error?.code === 'E_SHA_REQUIRED')
+    return 'E_SHA_REQUIRED: Read the page first and pass its sha256 as expectedSha256.';
   if (error?.code === 'E_STALE_SERVER') return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session';
   if (typeof error?.code === 'string' && /^E_[A-Z_]+$/.test(error.code)) return `${error.code}: operation refused.`;
   return core.failureText(onUnexpected ? onUnexpected(error) : null);
@@ -654,6 +656,17 @@ export function createServer(options) {
       await writeFile(temp, text.replace(/\r?\n/gu, '\r\n'), 'utf8');
     });
   const writeIndexAtomic = (target, text) => replaceFile(target, (temp) => writeFile(temp, text, 'utf8'));
+  const checkRequiredSha = async (target, expected) => {
+    if (expected !== undefined || config.writes?.requireExpectedSha === false) return;
+    const exists = await lstat(target).then(
+      () => true,
+      (error) => {
+        if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return false;
+        throw error;
+      }
+    );
+    if (exists) throw mcpError('E_SHA_REQUIRED', 'Read the page first and pass its sha256 as expectedSha256.');
+  };
   const checkExpectedSha = async (target, expected) => {
     if (expected === undefined) return;
     let current;
@@ -1338,6 +1351,7 @@ export function createServer(options) {
         const warnings = [...naming, ...(misplaced ? [PLANNING_WARNING] : [])];
         if ((await existingFrontmatter(target)) === undefined) refuseNaming(config, naming);
         const work = async () => {
+          await checkRequiredSha(target, expectedSha256);
           await checkExpectedSha(target, expectedSha256);
           const existing = await existingFrontmatter(target);
           const frontmatter = withReplacementProvenance(parsed.data, existing);
@@ -1412,6 +1426,7 @@ export function createServer(options) {
         const note = parseLogNote(logNote);
         const { normalized, target } = await safeFile(path, { allowIndex: false });
         const work = async () => {
+          await checkRequiredSha(target, expectedSha256);
           await checkExpectedSha(target, expectedSha256);
           const old = await wiki.readPage(target);
           let next;

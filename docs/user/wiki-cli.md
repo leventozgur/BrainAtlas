@@ -61,7 +61,10 @@ does not end in `.md`, more than one path and input over 1 MiB are `E_ARGUMENT`;
 does not wait for input and fails the same way.
 
 `--expect-sha256 H` takes the 64-character SHA-256 hex digest `brainatlas wiki read` returned. A different hash on disk
-is `E_CONFLICT` and nothing is written. `--vault`/`BRAINATLAS_VAULT` choose the vault as for the read commands.
+is `E_CONFLICT` and nothing is written. Replacing an existing page without `--expect-sha256` is refused with
+`E_SHA_REQUIRED` by default; run `brainatlas wiki read <path>` first and pass the returned hash. Creating a page needs no
+hash, and `brainatlas config set writes.requireExpectedSha false` restores the old behaviour. `--vault`/`BRAINATLAS_VAULT`
+choose the vault as for the read commands.
 
 A successful write appends exactly one `write-page` entry to `wiki/log.md`. With `--json` the output is:
 
@@ -95,7 +98,8 @@ lines after it, keeps its text; line endings follow the page's current bytes (an
 the page is written with LF); the anchor is the one `wiki read --anchor` reports, and an unknown anchor fails
 with `E_INVALID_INPUT: Unknown anchor.` without writing. `--frontmatter-json '{"status":"confirmed"}'` adds
 `patch.frontmatter`, merged into the existing frontmatter (also with `--section`). The target page must already exist,
-and `--expect-sha256 H` refuses with `E_CONFLICT` when its bytes differ.
+`--expect-sha256 H` refuses with `E_CONFLICT` when its bytes differ, and updating without it is `E_SHA_REQUIRED` by
+default (the same `brainatlas wiki read <path>` hint applies).
 
 `brainatlas wiki create <entity|concept|source|summary|query> <name…>` reads optional page content from standard input and
 sends `{type, name, content}` to `wiki_create`: the same path, frontmatter, index line and `create-<type>` log action.
@@ -141,6 +145,7 @@ the rule ids; nothing is written. With the default `warn` level the page is writ
 | `E_PATH_ESCAPE` | the path is absolute, contains `..` or a backslash, leaves `wiki/`, or names `index.md`, `log.md` or the lock file |
 | `E_SECRET_DETECTED` | the path or content looks secret; the page and `wiki/log.md` stay unchanged |
 | `E_CONFLICT` | the page on disk does not match `--expect-sha256` |
+| `E_SHA_REQUIRED` | an existing page would be overwritten without `--expect-sha256` (default `writes.requireExpectedSha: true`) |
 
 ## Reindexing the index
 

@@ -22,7 +22,7 @@ const END = 'END-MARK-BA25';
 const TARGET = 'concepts/atomic-probe.md';
 
 test('SIGKILL during a large page write leaves old or whole new content and a recoverable lock', async (t) => {
-  const f = await makeFixture(t);
+  const f = await makeFixture(t, { requireExpectedSha: false });
   const target = join(f.wikiDir, TARGET);
   const setup = await openClient(t, WT, f);
   await call(setup.client, 'wiki_write_page', { path: TARGET, content: page('Atomic', 'OLD BODY.') });

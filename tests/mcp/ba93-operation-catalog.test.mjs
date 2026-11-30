@@ -36,6 +36,7 @@ async function fixture(t, { readOnly = false } = {}) {
   const config = defaultConfig('lite');
   config.vault.path = vault;
   config.readOnly = readOnly;
+  config.writes = { requireExpectedSha: false };
   const options = {
     config,
     paths: { vaultDir: vault, stateDir: join(home, 'state') },

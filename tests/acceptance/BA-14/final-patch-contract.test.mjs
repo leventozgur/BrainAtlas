@@ -28,7 +28,7 @@ const PROTO_CASES = [
 ];
 for (const [label, raw] of PROTO_CASES) {
   test(`PROTO (${label}): refused with E_INVALID_INPUT; no echo; file and log unchanged; a valid patch still works afterwards`, async (t) => {
-    const f = await startServer(t, { files: { [PAGE_PATH]: PAGE } });
+    const f = await startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
     const before = await snapshot(f.vault);
     const logBefore = await logCount(f.wiki, 'update-page');
     const r = await call(f.client, 'wiki_update_page', { path: PAGE_PATH, patch: JSON.parse(raw) });

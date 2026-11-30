@@ -26,6 +26,9 @@ async function fixture(t, page = PAGE) {
   await writeFile(join(wiki, 'concepts/sections.md'), page);
   const config = defaultConfig('lite');
   config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
+  const configFile = join(home, 'brainatlas.json');
+  await writeFile(configFile, JSON.stringify(config));
   const options = {
     config,
     paths: { vaultDir: vault, stateDir: join(home, 'state') },
@@ -35,6 +38,7 @@ async function fixture(t, page = PAGE) {
     HOME: home,
     BRAINATLAS_PLATFORM: 'linux',
     BRAINATLAS_OFFLINE: '1',
+    BRAINATLAS_CONFIG: configFile,
     BRAINATLAS_VAULT: vault,
     XDG_CONFIG_HOME: join(home, 'config'),
     XDG_DATA_HOME: join(home, 'data'),

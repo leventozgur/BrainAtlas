@@ -10,7 +10,7 @@ const PAGE_PATH = 'entities/p.md';
 const PAGE = '---\ntype: entity\ntitle: Patch Sayfası\nstatus: active\n---\nEski gövde 🧪\n';
 
 async function fixture(t) {
-  return startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  return startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
 }
 async function readParsed(f) {
   return matter(await readFile(join(f.wiki, PAGE_PATH), 'utf8'));
