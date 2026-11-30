@@ -8,8 +8,18 @@ code, so every device and every channel produces the same files.
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `plan_read` | `project?` (a `PRJ-NNN` id or a slug), `maxChars?` (1 to 200000, default 20000) | without a project: `{projects, warnings}` from the `## Projects` table plus a warning for every unlisted file in `planning/projects/`; with a project: `{id, file, sha256, content, truncated, tasks}`, where `file` is the row's link target (`projects/<slug>.md`) |
+| `plan_read` | `project?` (a `PRJ-NNN` id or a slug), `task?`, `maxChars?` (1 to 200000, default 20000; 8000 for a task) | without a project: `{projects, warnings}` from the `## Projects` table plus a warning for every unlisted file in `planning/projects/`; with a project: `{id, file, sha256, content, truncated, tasks}`, where `file` is the row's link target (`projects/<slug>.md`); with `project` and `task`: `{id, file, sha256, task, content, truncated}`, where `content` is that task's block (a heading block, or one table or list line) |
 | `plan_update` | `op: add_project`, `add_task` or `set_status`; `expectedSha256?` | `{op, file, sha256}`, plus `id` for `add_project` and `add_task` |
+
+## Task forms
+
+A project file may write its tasks in three forms, and `plan_read` and `set_status` understand all of them:
+
+- list: `- [ready] BA-10 · Title (2026-11-27)` inside the `## Tasks` section;
+- heading: ``### BA-10 · Title — `idea` `` (or `####`); only the first backtick span after the first ` — ` is the status;
+- table: a row of a Markdown table whose header starts `| ID | Durum |` (or `Status`); the status is the first word of the second cell, and the title is the cell under an `İş`, `Task`, `Title` or `Project` header when present, otherwise the third cell.
+
+Each task also reports its `form` (`list`, `heading` or `table`) and 1-based `line`. Fenced code blocks are ignored, the first occurrence of an id wins, and tasks are returned in file order. `set_status` changes only the task's own line: the status in the list brackets, the status backtick span, or the first word of the table's second cell.
 
 `plan_update` operations:
 
@@ -22,6 +32,8 @@ code, so every device and every channel produces the same files.
 - `set_status {project, task?, status}` rewrites one task line, or the project's `Status:` line and the backlog row.
 
 Project statuses are `idea`, `ready`, `in_progress`, `blocked`, `done` and `archived`; task statuses add `dropped`.
+Experiment task statuses are `kept`, `discarded` and `approved`; a project `set_status` still accepts only project
+statuses.
 Writes stay below `planning/`, refuse symlinks and paths that resolve outside the vault, run under the vault write lock,
 are secret-scanned and appended as one `plan-update` entry in `wiki/log.md`. `expectedSha256` is checked against the
 project file (the backlog file for `add_project`) and a mismatch is `E_CONFLICT`. With `dryRun` every check runs and
