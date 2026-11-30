@@ -17,9 +17,9 @@ const ALLOWED_OPTIONS = {
   list: new Set(['--type']),
   status: new Set(),
   lint: new Set(),
-  write: new Set(['--dry-run', '--expect-sha256']),
-  update: new Set(['--append', '--expect-sha256', '--frontmatter-json', '--dry-run']),
-  create: new Set(['--dry-run']),
+  write: new Set(['--dry-run', '--expect-sha256', '--log-note']),
+  update: new Set(['--append', '--expect-sha256', '--frontmatter-json', '--dry-run', '--log-note']),
+  create: new Set(['--dry-run', '--log-note']),
   link: new Set(['--dry-run']),
   reindex: new Set(['--dry-run']),
 };
@@ -131,15 +131,18 @@ export function parseWikiArguments(argv) {
   } else if (sub === 'write') {
     args.path = positional[0];
     if (options['--expect-sha256'] !== undefined) args.expectedSha256 = shaOption(options['--expect-sha256']);
+    if (options['--log-note'] !== undefined) args.logNote = options['--log-note'];
   } else if (sub === 'update') {
     args.path = positional[0];
     args.append = options['--append'] === true;
     if (options['--expect-sha256'] !== undefined) args.expectedSha256 = shaOption(options['--expect-sha256']);
     if (options['--frontmatter-json'] !== undefined)
       args.frontmatter = frontmatterOption(options['--frontmatter-json']);
+    if (options['--log-note'] !== undefined) args.logNote = options['--log-note'];
   } else if (sub === 'create') {
     args.type = positional[0];
     args.name = positional.slice(1).join(' ');
+    if (options['--log-note'] !== undefined) args.logNote = options['--log-note'];
   } else if (sub === 'link') {
     args.path = positional[0];
   } else if (sub === 'list' && options['--type'] !== undefined) {

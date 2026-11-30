@@ -10,7 +10,7 @@
 
 - Keep durable knowledge in the Wiki and mutable tasks in `planning/`. Preserve source references and uncertainty.
 - Where the MCP tools are unavailable, use the shell: `brainatlas wiki query` / `wiki read` to retrieve and `brainatlas wiki write <path>` (page on stdin) followed by `brainatlas wiki reindex` to capture.
-- Add or update knowledge only when there is a verified, reusable finding. Preserve superseded history, update the index, and append a log entry.
+- Add or update knowledge only when there is a verified, reusable finding. Preserve superseded history. Write tools update the index for new pages and append the log entry themselves; pass a one-line `logNote` describing the change instead of editing `wiki/log.md`.
 - Use frontmatter fields `generated`, `status`, `sources`, `verified`, and `stale_after`. Quote date-only YAML values. A `confirmed` status requires at least one scoped verification record. A `superseded` page requires `superseded_by` pointing to its replacement.
 - Keep `raw/` source material immutable. Do not store secrets, credentials, or unnecessary personal data.
 

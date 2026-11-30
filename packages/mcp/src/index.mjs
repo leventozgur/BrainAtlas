@@ -514,6 +514,13 @@ export function createServer(options) {
     )
       throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
   };
+  const parseLogNote = (logNote) => {
+    if (logNote === undefined) return undefined;
+    if (!core.validLogNote(logNote)) throw mcpError('E_INVALID_INPUT', 'logNote must be one line of 1 to 300 characters.');
+    const note = logNote.trim();
+    checkWrite('wiki/log.md', note);
+    return note;
+  };
   const writeLocked = async (work) => {
     try {
       await lstat(wikiDir);
@@ -578,10 +585,11 @@ export function createServer(options) {
       throw error;
     }
   };
-  const logEntry = async (action, rel) => {
-    const record = JSON.stringify({ action, path: rel });
+  const logEntry = async (action, rel, note) => {
+    const record = JSON.stringify({ action, path: rel, ...(note === undefined ? {} : { note }) });
     checkWrite('wiki/log.md', record);
-    if (rel.startsWith('wiki/')) return core.appendLog(vaultDir, { action, path: rel });
+    if (rel.startsWith('wiki/'))
+      return core.appendLog(vaultDir, { action, path: rel, ...(note === undefined ? {} : { note }) });
     const target = join(await assertWikiInsideVault(), 'log.md');
     let content = '';
     try {
@@ -1229,8 +1237,9 @@ export function createServer(options) {
       .optional();
     tool(
       'wiki_write_page',
-      z.object({ path: z.string(), content: z.string(), expectedSha256 }),
-      async ({ path, content, expectedSha256 }) => {
+      z.object({ path: z.string(), content: z.string(), expectedSha256, logNote: z.string().optional() }),
+      async ({ path, content, expectedSha256, logNote }) => {
+        const note = parseLogNote(logNote);
         const { normalized, target } = await safeFile(path, { allowIndex: false });
         checkWrite(`wiki/${normalized}`, content);
         const parsed = core.parseFrontmatter(content);
@@ -1265,7 +1274,7 @@ export function createServer(options) {
           const indexed = indexOutput !== undefined && options.dryRun !== true;
           if (options.dryRun !== true) {
             await writePageAtomic(target, { frontmatter, body: parsed.body });
-            await logEntry('write-page', `wiki/${normalized}`);
+            await logEntry('write-page', `wiki/${normalized}`, note);
             if (indexOutput !== undefined) {
               await writeIndexAtomic(indexTarget, indexOutput);
               await logEntry('update-index', 'wiki/index.md');
@@ -1290,8 +1299,15 @@ export function createServer(options) {
     );
     tool(
       'wiki_update_page',
-      z.object({ path: z.string(), content: z.string().optional(), patch: z.unknown().optional(), expectedSha256 }),
-      async ({ path, content, patch, expectedSha256 }) => {
+      z.object({
+        path: z.string(),
+        content: z.string().optional(),
+        patch: z.unknown().optional(),
+        expectedSha256,
+        logNote: z.string().optional(),
+      }),
+      async ({ path, content, patch, expectedSha256, logNote }) => {
+        const note = parseLogNote(logNote);
         const { normalized, target } = await safeFile(path, { allowIndex: false });
         const work = async () => {
           await checkExpectedSha(target, expectedSha256);
@@ -1317,7 +1333,7 @@ export function createServer(options) {
           checkWrite(`wiki/${normalized}`, output);
           if (options.dryRun !== true) {
             await writePageAtomic(target, next);
-            await logEntry('update-page', `wiki/${normalized}`);
+            await logEntry('update-page', `wiki/${normalized}`, note);
           }
           return expectedSha256 === undefined || options.dryRun === true ? undefined : fileSha(target);
         };
@@ -1332,7 +1348,7 @@ export function createServer(options) {
         };
       }
     );
-    const create = (name, content, type) => async () => {
+    const create = (name, content, type, note) => async () => {
       const folder = TYPE_FOLDERS[type];
       const slug = pageSlug(name);
       if (!slug) throw mcpError('E_INVALID_INPUT', 'The page name needs at least one ASCII letter or digit.');
@@ -1383,7 +1399,7 @@ export function createServer(options) {
         if (options.dryRun !== true) {
           await writePageAtomic(target, { frontmatter, body });
           await writeIndexAtomic(indexTarget, indexOutput);
-          await logEntry(`create-${type}`, `wiki/${rel}`);
+          await logEntry(`create-${type}`, `wiki/${rel}`, note);
         }
       };
       if (options.dryRun === true) await dryRunWikiCheck();
@@ -1403,8 +1419,9 @@ export function createServer(options) {
         type: z.enum(/** @type {[string, ...string[]]} */ (core.PAGE_TYPES)),
         name: z.string().min(1),
         content: z.string().optional(),
+        logNote: z.string().optional(),
       }),
-      ({ type, name, content = '' }) => create(name, content, type)()
+      ({ type, name, content = '', logNote }) => create(name, content, type, parseLogNote(logNote))()
     );
     tool('wiki_add_crosslinks', z.object({ path: z.string() }), async ({ path }) => {
       const { normalized, target } = await safeFile(path, { allowIndex: false });

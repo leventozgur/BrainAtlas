@@ -7,7 +7,7 @@ not duplicated. `write`, `update`, `create`, `link` and `reindex` change the Wik
 `lint` are read-only.
 
 ```text
-brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path> [--anchor A] [--max-chars N] | list [--type T] | status | lint | write <path> [--dry-run] [--expect-sha256 H] (content on stdin) | update <path> [--append] [--expect-sha256 H] [--frontmatter-json JSON] [--dry-run] (content on stdin) | create <entity|concept|source|summary|query> <name...> [--dry-run] (content on stdin) | link <path> [--dry-run] | reindex [--dry-run]  [--vault PATH] [--json]
+brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path> [--anchor A] [--max-chars N] | list [--type T] | status | lint | write <path> [--dry-run] [--expect-sha256 H] (content on stdin) | update <path> [--append] [--expect-sha256 H] [--frontmatter-json JSON] [--dry-run] (content on stdin) | create <entity|concept|source|summary|query> <name...> [--dry-run] (content on stdin) | link <path> [--dry-run] | reindex [--dry-run]  [--vault PATH] [--json]  (write, update and create also accept [--log-note TEXT])
 ```
 
 | Subcommand | MCP tool | Arguments |
@@ -17,9 +17,9 @@ brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path
 | `list` | `wiki_list_pages` | `--type T` is optional |
 | `status` | `wiki_status` | none |
 | `lint` | `wiki_lint` | none |
-| `write <path>` | `wiki_write_page` | exactly one path ending in `.md`; content (frontmatter and body) on standard input; `--expect-sha256 H` and `--dry-run` are optional |
-| `update <path>` | `wiki_update_page` | exactly one path ending in `.md`; body text on standard input; `--append` adds it to the existing body instead, `--frontmatter-json JSON` merges frontmatter, and `--expect-sha256 H` and `--dry-run` are optional |
-| `create <entity\|concept\|source\|summary\|query> <name…>` | `wiki_create` | the page type, the name (all remaining words joined by one space) and optional content on standard input; `--dry-run` is optional |
+| `write <path>` | `wiki_write_page` | exactly one path ending in `.md`; content (frontmatter and body) on standard input; `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
+| `update <path>` | `wiki_update_page` | exactly one path ending in `.md`; body text on standard input; `--append` adds it to the existing body instead, `--frontmatter-json JSON` merges frontmatter, and `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
+| `create <entity\|concept\|source\|summary\|query> <name…>` | `wiki_create` | the page type, the name (all remaining words joined by one space) and optional content on standard input; `--log-note TEXT` and `--dry-run` are optional |
 | `link <path>` | `wiki_add_crosslinks` | exactly one path ending in `.md`; `--dry-run` is optional |
 | `reindex` | `wiki_update_index` | none; `--dry-run` is optional |
 
@@ -72,6 +72,13 @@ A successful write appends exactly one `write-page` entry to `wiki/log.md`. With
 `sha256` is added when `--expect-sha256` was given. `created` is true when the page did not exist before; `updated` is
 its negation. Without `--json` the command prints `Wrote wiki/<path> (created|updated).` and one line per OKF finding.
 
+`--log-note TEXT` stores a one-line description in that call's own log record:
+`- <ISO> {"action":"write-page","path":"wiki/concepts/example.md","note":"<note>"}`. The note is trimmed and must be
+1 to 300 characters with no CR, LF, U+0085, U+2028, U+2029 or other C0/C1 control character; it is scanned like page
+content, so a secret-like note fails with `E_SECRET_DETECTED`. An invalid note fails with `E_INVALID_INPUT`. In both
+cases no page, index or log line is written. Only the page's own record gets the note; a following `update-index`
+record has none. Without `--log-note` the log line is unchanged.
+
 ## Updating, creating and linking pages
 
 `brainatlas wiki update <path>` reads body text from standard input and sends `patch: {body}`; with `--append` it sends
@@ -105,7 +112,8 @@ Existing pages are never renamed, and `brainatlas wiki lint` reports their viola
 `wiki_add_crosslinks`); it never changes the linked pages.
 
 All three follow the same standard-input rules as `write` (1 MiB, an interactive terminal is refused), return
-`E_READ_ONLY` when the configured vault has `readOnly: true`, and support `--dry-run`.
+`E_READ_ONLY` when the configured vault has `readOnly: true`, support `--dry-run`, and accept `--log-note TEXT` for
+their own `update-page` or `create-<type>` log record.
 
 ## OKF findings and errors
 
