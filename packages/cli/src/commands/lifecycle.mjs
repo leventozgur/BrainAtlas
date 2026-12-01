@@ -22,6 +22,7 @@ import {
   lintPolicyReferences,
   loadConfig,
   readStandard,
+  recordUnexpected,
   refreshVaultPolicy,
   SECRET_FILTER_OFF_WARNING,
   secretFilterEnabled,
@@ -506,7 +507,15 @@ export async function orphanStateDirs(paths, vaultPath) {
     .sort();
 }
 
-export async function doctorResult(paths, env, now = new Date()) {
+async function testDelay(env, name) {
+  const raw = env?.[name];
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) return;
+  const duration = Number(raw);
+  if (Number.isSafeInteger(duration)) await new Promise((done) => setTimeout(done, duration));
+}
+
+export async function doctorResult(paths, env, now = new Date(), { healthOnly = false } = {}) {
+  if (healthOnly) await testDelay(env, 'BRAINATLAS_TEST_DOCTOR_HEALTH_DELAY_MS');
   let cfg;
   let configOk;
   try {
@@ -523,6 +532,32 @@ export async function doctorResult(paths, env, now = new Date()) {
   } catch {
     checks.release = false;
   }
+  if (healthOnly) {
+    const capabilities = {};
+    if (cfg.agents?.length) {
+      for (const agent of cfg.agents) {
+        const health = await adapterHealth({ agent, cfg, paths, env });
+        if (health.warning) {
+          capabilities[agent] =
+            health.warning === `Adapter ${agent} is unavailable.` ? null : defaultCapabilities(cfg, agent);
+        } else {
+          if (checks.release) checks[`adapter:${agent}`] = health.ok;
+          capabilities[agent] = health.capabilities ?? defaultCapabilities(cfg, agent);
+        }
+      }
+    }
+    if (env.BRAINATLAS_TEST_DOCTOR_FAIL === '1') checks.injected = false;
+    return {
+      mode: 'health',
+      ok: Object.values(checks).every(Boolean),
+      checks,
+      profile: cfg.profile,
+      modules: cfg.modules,
+      capabilities,
+      warnings: [],
+    };
+  }
+  await testDelay(env, 'BRAINATLAS_TEST_DOCTOR_SCAN_DELAY_MS');
   const warnings = [];
   const standardState = cfg.vault?.path ? await readStandard(cfg.vault.path) : { standard: null, errors: [] };
   const standard = standardState.standard;
@@ -797,18 +832,41 @@ async function removeAdapters(cfg, paths, env) {
   }
   return warnings;
 }
+function updateHealthTimeout(env) {
+  const raw = env?.BRAINATLAS_UPDATE_HEALTH_TIMEOUT_MS;
+  if (typeof raw === 'string' && /^[1-9]\d*$/.test(raw)) {
+    const value = Number(raw);
+    if (Number.isSafeInteger(value)) return value;
+  }
+  return 60000;
+}
+
+/** @param {{ error?: any, signal?: any, status?: any, stdout?: any }} result */
+export function classifyHealthCheck({ error, signal, status, stdout }) {
+  if (error?.code === 'ETIMEDOUT' || signal) return { ok: false, checks: { doctor: false }, reason: 'timeout' };
+  let report = null;
+  if (!error) {
+    try {
+      report = JSON.parse(stdout || '');
+    } catch {
+      report = null;
+    }
+  }
+  if (!report || typeof report.ok !== 'boolean') return { ok: false, checks: { doctor: false }, reason: 'unreadable' };
+  const checks = report.checks && typeof report.checks === 'object' ? report.checks : {};
+  if (status !== 0) return { ok: false, checks, reason: report.ok ? `exit:${status}` : 'checks' };
+  return report.ok ? { ok: true, checks, reason: null } : { ok: false, checks, reason: 'checks' };
+}
+
 function checkCurrentRelease(paths, env) {
   const cli = join(paths.currentDir, 'packages', 'cli', 'bin', 'brainatlas.mjs');
-  const result = spawnSync(process.execPath, [cli, 'doctor', '--json'], { env, encoding: 'utf8', timeout: 15000 });
-  let report;
-  try {
-    report = JSON.parse(result.stdout || '');
-  } catch {
-    report = null;
-  }
-  if (!report || typeof report.ok !== 'boolean') return { ok: false, checks: { doctor: false } };
-  if (result.error || result.status !== 0) report.ok = false;
-  return report;
+  return classifyHealthCheck(
+    spawnSync(process.execPath, [cli, 'doctor', '--json', '--health-only'], {
+      env,
+      encoding: 'utf8',
+      timeout: updateHealthTimeout(env),
+    })
+  );
 }
 
 function refreshAdapters(paths, env) {
@@ -1029,7 +1087,8 @@ export async function summaryInputs({ paths, env }) {
 }
 
 export async function status({ command, flag, json, output, paths, env }) {
-  const result = await doctorResult(paths, env);
+  const healthOnly = command === 'doctor' && Boolean(flag?.('--health-only'));
+  const result = await doctorResult(paths, env, new Date(), { healthOnly });
   const current = await readCurrent(paths);
   if (command === 'status') {
     const cfg = await loadConfig({ paths, env }).catch(() => null);
@@ -1290,19 +1349,34 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         const failed = Object.entries(health.checks ?? {})
           .filter(([, ok]) => !ok)
           .map(([name]) => name);
+        const reason = health.reason ?? 'checks';
         const detail =
-          failed.length === 0 || (failed.length === 1 && failed[0] === 'doctor')
-            ? 'doctor output unreadable'
-            : failed.join(', ');
+          reason === 'timeout'
+            ? `health check timed out after ${updateHealthTimeout(env) / 1000}s`
+            : reason === 'unreadable'
+              ? 'doctor output unreadable'
+              : reason.startsWith('exit:')
+                ? `doctor exited with code ${reason.slice('exit:'.length)}`
+                : `failed: ${failed.length ? failed.join(', ') : 'doctor'}`;
         const cleanup = inUse
           ? `releases/${manifest.version} is in use by a running agent and was kept; restart your agents and run the same update again.`
           : removed
             ? `releases/${manifest.version} removed.`
             : `releases/${manifest.version} could not be removed; remove it manually.`;
-        throw error(
+        const failure = error(
           'E_DOCTOR_FAILED',
-          `New release failed its health check (failed: ${detail}); previous release restored and ${cleanup} Run \`brainatlas doctor\` for details, then run the same update again.`
+          `New release failed its health check (${detail}); previous release restored and ${cleanup} Run \`brainatlas doctor\` for details, then run the same update again.`
         );
+        try {
+          recordUnexpected(failure, {
+            surface: 'cli',
+            operation: `update-health:${reason.startsWith('exit:') ? 'exit' : reason}`,
+            stateDir: paths.stateDir,
+            env,
+          });
+          // eslint-disable-next-line no-empty
+        } catch {}
+        throw failure;
       }
       await savePrevious(paths, previous, env);
       state.phase = 'complete';
