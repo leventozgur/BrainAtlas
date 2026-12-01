@@ -135,13 +135,21 @@ export async function plan({ args, json, output, env }) {
 
 export async function standard({ args, flag, json, output, env }) {
   if (args[0] !== 'migrate') throw error('E_ARGUMENT', 'standard requires the migrate action.');
+  const safe = flag('--safe');
   const apply = flag('--apply');
+  if (safe && (apply || flag('--plan') || flag('--force') || flag('--prune-backups')))
+    throw error(
+      'E_ARGUMENT',
+      'standard migrate --safe cannot be combined with --plan, --apply, --force or --prune-backups.'
+    );
   if (apply && flag('--plan')) throw error('E_ARGUMENT', 'standard migrate takes --plan or --apply, not both.');
-  const { formatStandardMigrate, runStandardMigrate } = await import('../standard.mjs');
-  const result = await runStandardMigrate({ env, apply, force: flag('--force'), prune: flag('--prune-backups') });
+  const { formatStandardMigrate, runSafeMigrate, runStandardMigrate } = await import('../standard.mjs');
+  const result = safe
+    ? await runSafeMigrate({ env })
+    : await runStandardMigrate({ env, apply, force: flag('--force'), prune: flag('--prune-backups') });
   if (json) output(result);
   else console.log(formatStandardMigrate(result));
-  if (result.error) process.exitCode = 1;
+  if (result.mode !== 'safe' && /** @type {any} */ (result).error) process.exitCode = 1;
 }
 
 export async function compact({ flag, value, plan, json, output, paths, env }) {
@@ -421,9 +429,28 @@ export async function hookOrMcp({ command, args, env, paths, output }) {
         } catch {}
         const queued = await queueSessionEndReceipt({ client, hookInput, config: cfg, paths, env });
         result = queued
-          ? await entry({ client, event, stdin, env, now: new Date(), config: cfg })
+          ? await entry({
+              client,
+              event,
+              stdin,
+              env,
+              now: new Date(),
+              config: cfg,
+              serverStateDir: paths.stateDir,
+              currentDir: paths.currentDir,
+            })
           : { stdout: '', exitCode: 0 };
-      } else result = await entry({ client, event, stdin, env, now: new Date(), config: cfg });
+      } else
+        result = await entry({
+          client,
+          event,
+          stdin,
+          env,
+          now: new Date(),
+          config: cfg,
+          serverStateDir: paths.stateDir,
+          currentDir: paths.currentDir,
+        });
       await emit(result);
     }
   } catch (e) {

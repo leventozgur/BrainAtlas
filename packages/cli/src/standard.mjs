@@ -552,6 +552,25 @@ export async function pendingStandardMigration({ cfg, paths, env }) {
 }
 
 /**
+ * @param {{env: any}} input
+ */
+export async function runSafeMigrate({ env }) {
+  const { serverOptions } = await import('@brainatlas/mcp');
+  const { config: cfg, paths } = await serverOptions(env);
+  const warnings = [];
+  let tightened = 0;
+  for (const entry of await scanLoosePermissions({ cfg, paths, env })) {
+    try {
+      if (await tightenPath(entry.path, entry.kind)) tightened += 1;
+      else warnings.push(`loose-permissions: ${entry.rel} could not be tightened.`);
+    } catch {
+      warnings.push(`loose-permissions: ${entry.rel} could not be tightened.`);
+    }
+  }
+  return { action: 'standard-migrate', mode: 'safe', tightened, warnings };
+}
+
+/**
  * @param {{env: any, apply: boolean, force: boolean, prune: boolean}} input
  */
 export async function runStandardMigrate({ env, apply, force, prune }) {
@@ -632,6 +651,11 @@ export async function runStandardMigrate({ env, apply, force, prune }) {
 
 export function formatStandardMigrate(result) {
   const lines = [`standard migrate (${result.mode})`];
+  if (result.mode === 'safe') {
+    lines.push(`${result.tightened} ${result.tightened === 1 ? 'entry' : 'entries'} tightened.`);
+    for (const warning of result.warnings) lines.push(`warning: ${warning}`);
+    return lines.join('\n');
+  }
   if (!result.steps.length) lines.push('Nothing to migrate.');
   for (const step of result.steps) {
     lines.push(`${step.kind}  ${step.path}  ${step.detail}`);

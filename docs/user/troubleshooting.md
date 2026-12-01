@@ -18,11 +18,11 @@ An agent session starts one `brainatlas mcp` process and keeps it until the sess
 
 `doctor`, `status` and `update` count the live servers whose release differs from the installed `current` release and report them as `stale-mcp-server` (in the `staleServers` array and as a warning, never changing `ok`): restart the agent sessions that use BrainAtlas. Entries for dead processes, or for a pid that a newer process reuses (the process start time is later than `startedAt`), are ignored; the server start and `update` delete them, `doctor` stays read-only. A server killed with `SIGKILL` leaves an entry that is ignored once its pid is gone.
 
-A server that finds a different release installed refuses write tools with `E_STALE_SERVER` ("BrainAtlas was updated; restart this agent session"); read tools keep working, and its background semantic updates stop. It reads the `current` link at most every two seconds. A server started from a source checkout, or when no release is installed, never refuses.
+A server that finds a different release installed refuses write tools with `E_STALE_SERVER` ("BrainAtlas was updated; restart this agent session. Tell the user: "BrainAtlas was updated. Please close and reopen this agent window so saving to the vault works again.""); read tools keep working, and its background semantic updates stop. It reads the `current` link at most every two seconds. A server started from a source checkout, or when no release is installed, never refuses.
 
 | Code | Meaning |
 | --- | --- |
-| `E_STALE_SERVER` | the MCP server runs an older release than the installed one; restart the agent session |
+| `E_STALE_SERVER` | the MCP server runs an older release than the installed one; restart the agent session: tell the user to close and reopen this agent window |
 | `release-prune-skipped-unknown-server` | `update` (and `update --plan`) did not prune old release folders because a running MCP server does not report its release; restart the agent sessions and update again |
 
 Doctor warnings never change `ok`. A configured agent without a write path warns `<agent> has no write path (channel <channel>); run brainatlas agent refresh <agent>.` unless the configuration is read-only. An installed hook that never ran warns `<agent> hook is installed but has never run.`, and one older than seven days warns `<agent> hook last ran <N> days ago.` A state directory under the state root that does not match the configured vault is listed and warned about; nothing is deleted automatically.

@@ -901,6 +901,33 @@ function refreshAdapters(paths, env) {
   }
 }
 
+function safeMigrate(paths, env) {
+  const failed = (message) => ({ tightened: 0, error: message });
+  try {
+    const cli = join(paths.currentDir, 'packages', 'cli', 'bin', 'brainatlas.mjs');
+    const result = spawnSync(process.execPath, [cli, 'standard', 'migrate', '--safe', '--json'], {
+      env,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    if (result.error) {
+      const code = /** @type {{code?: string}} */ (result.error).code;
+      return failed(`Safe migrate could not run (${code ?? 'error'}).`);
+    }
+    if (result.status !== 0) return failed(`Safe migrate exited with status ${result.status}.`);
+    let report;
+    try {
+      report = JSON.parse(result.stdout || '');
+    } catch {
+      return failed('Safe migrate returned invalid JSON.');
+    }
+    if (!report || !Number.isInteger(report.tightened)) return failed('Safe migrate returned invalid JSON.');
+    return { tightened: report.tightened };
+  } catch {
+    return failed('Safe migrate could not run.');
+  }
+}
+
 function shellQuote(value) {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
@@ -1308,6 +1335,7 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         target,
         prunedReleases: pruning.prunedReleases,
         keptInUse: pruning.keptInUse,
+        safeMigrate: true,
         ...(replacesOrphan ? { replacesOrphan: true } : {}),
         ...(planWarnings.length ? { warnings: planWarnings } : {}),
       });
@@ -1382,6 +1410,7 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       state.phase = 'complete';
       await writeJsonFile(journalPath(paths), state, paths, env);
       const adapters = refreshAdapters(paths, env);
+      const migrated = safeMigrate(paths, env);
       await clearJournal(paths);
       pruneServers(paths.stateDir);
       const pruning = await pruneReleases(paths, { keep, current: target, previous }).catch(() => ({
@@ -1395,6 +1424,9 @@ export async function update({ args, flag, value, json, plan, output, paths, env
           ? [`release-orphan-replaced: releases/${manifest.version} from an earlier failed update was replaced.`]
           : []),
         ...pruning.warnings,
+        ...(migrated.error
+          ? ['safe-migrate: permissions were not tightened; run brainatlas standard migrate --safe.']
+          : []),
         ...(stale ? [formatStaleServers(stale, manifest.version)] : []),
       ];
       output({
@@ -1403,6 +1435,7 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         profile: manifest.profile,
         doctor: health,
         adapters,
+        migrated,
         prunedReleases: pruning.prunedReleases,
         keptInUse: pruning.keptInUse,
         ...(stale ? { staleServers: [stale] } : {}),
