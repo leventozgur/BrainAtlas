@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
 import { constants, realpathSync } from 'node:fs';
-import { lstat, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
@@ -9,6 +9,7 @@ import { redact } from '../../core/src/safety/index.mjs';
 import { absoluteVaultPath, resolvePaths, vaultStateDir } from '../../core/src/paths/index.mjs';
 import { installedRelease, scanServers } from '../../core/src/servers/index.mjs';
 import { SEMANTIC_DEFAULTS } from '../../core/src/config/index.mjs';
+import { capturePolicy } from '../../core/src/adapter-kit/index.mjs';
 import { SEMANTIC_BUDGET_MS, semanticEntryUrl, semanticRequested } from './semantic.mjs';
 
 const clients = new Set(['claude', 'codex', 'kiro', 'copilot', 'gemini']);
@@ -65,6 +66,27 @@ async function withoutRestrictedRecap(text, vault) {
   const heading = kept.indexOf('Recently changed pages:');
   if (heading >= 0 && !(kept[heading + 1] ?? '').startsWith('- ')) kept.splice(heading, 1);
   return kept.join('\n');
+}
+async function emptyWiki(vaultPath) {
+  const root = join(vaultPath, 'wiki');
+  const walk = async (dir) => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return true;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (!(await walk(join(dir, entry.name)))) return false;
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        if (dir === root && (entry.name === 'index.md' || entry.name === 'log.md')) continue;
+        return false;
+      }
+    }
+    return true;
+  };
+  return walk(root);
 }
 function packBlock(client, event, context, item, cap) {
   const fits = (text) => envelope(client, event, text).length <= cap;
@@ -383,6 +405,8 @@ export async function runHook(input = {}) {
               await buildRecap({ vaultPath: config.vault.path, stateDir, now }),
               config.vault.path
             );
+            if (!context && config.readOnly !== true && (await emptyWiki(config.vault.path)))
+              context = `BrainAtlas vault is empty. ${capturePolicy({ mode: config.capture })}`;
           } catch {
             context = '';
           }

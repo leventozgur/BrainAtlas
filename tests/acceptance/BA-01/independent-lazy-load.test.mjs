@@ -31,6 +31,8 @@ async function fixture(t, { mode = 'normal', handoff = null, page = true, logTs 
   };
   const v = join(root, 'vault');
   await mkdir(join(v, 'wiki', 'entities'), { recursive: true });
+  await mkdir(join(v, 'wiki', 'concepts'), { recursive: true });
+  await writeFile(join(v, 'wiki', 'concepts', 'fixture.md'), '---\ntitle: "Fixture Page"\n---\n');
   if (page) {
     await writeFile(join(v, 'wiki', 'entities', 'fresh.md'), '---\ntitle: "Fresh Page"\n---\n');
     await writeFile(

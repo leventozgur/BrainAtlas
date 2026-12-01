@@ -74,6 +74,8 @@ If any of these fail, stop. Do not continue with an unverified release.
    GitHub Copilot) and let the user confirm. Agent ids: `claude-code`, `copilot-vscode`, `codex`, `gemini-cli`, `kiro`.
 4. **Channel:** `mcp` (default) or `cli`. Use `cli` for an agent whose MCP servers are blocked by company policy; the
    agent then calls the `brainatlas` command through its shell. Per agent: `--channel claude-code=cli,copilot-vscode=mcp`.
+5. **Capture mode:** `ask` (default) offers to save a verified, durable finding at the end of a task; `auto` saves it
+   without asking and tells the user in one line. Change it later with `brainatlas config set capture <ask|auto>`.
 
 Then install and preview the agent changes:
 

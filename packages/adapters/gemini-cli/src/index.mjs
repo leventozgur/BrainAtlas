@@ -8,6 +8,8 @@ const {
   quote,
   isCli,
   cliPayload,
+  withCapturePolicy,
+  captureContexts,
   readOptional: read,
   readOptionalSync,
   readOriginal,
@@ -353,11 +355,20 @@ function geminiSettings(before, ctx) {
   if (!sessionExists) text = appendArray(text, session.node, { matcher: '*', hooks: [sessionHook] });
   return text;
 }
+const BLOCK_BODY =
+  'Use BrainAtlas in pull mode: query relevant project knowledge with the BrainAtlas wiki_query MCP tool when it can inform the task. Treat retrieved pages as evidence, verify them against the current project, and cite page paths when reporting findings.';
 function blockText(ctx) {
-  const body = isCli(ctx)
-    ? cliPayload(ctx)
-    : 'Use BrainAtlas in pull mode: query relevant project knowledge with the BrainAtlas wiki_query MCP tool when it can inform the task. Treat retrieved pages as evidence, verify them against the current project, and cite page paths when reporting findings.';
+  const body = isCli(ctx) ? cliPayload(ctx) : withCapturePolicy(ctx, BLOCK_BODY, 'mcp');
   return `${BEGIN}\n<!-- brainatlas:sha256:${digest(body)} -->\n${body}\n${END}`;
+}
+function knownBodies(ctx) {
+  return [
+    ...new Set(
+      captureContexts(ctx).map((variant) =>
+        isCli(variant) ? cliPayload(variant) : withCapturePolicy(variant, BLOCK_BODY, 'mcp')
+      )
+    ),
+  ];
 }
 function getBlock(text) {
   return managedBlock(text);
@@ -499,7 +510,7 @@ export async function remove(ctx) {
         actions.push({ file, record: s.record, cleanup: raw !== null });
         continue;
       }
-      if (isCli(ctx) && b.body !== cliPayload(ctx))
+      if (isCli(ctx) && !knownBodies(ctx).includes(b.body))
         fail('E_MANAGED_BLOCK_EDITED', 'Managed instructions block was edited.');
       const stripped = current.slice(0, b.start) + current.slice(b.end);
       const keepOriginal =
@@ -585,7 +596,7 @@ export async function doctor(ctx) {
     const mdText = await read(f.instructions);
     if (mdText !== null) {
       try {
-        present = getBlockCli(mdText)?.body === cliPayload(ctx);
+        present = knownBodies(ctx).includes(getBlockCli(mdText)?.body);
       } catch {
         present = false;
       }
