@@ -51,7 +51,49 @@ test('BA21-SLUG3: create entity uses the transliterated slug and index line', as
     okJson(
       await call(f.client, 'wiki_create', { type: 'entity', name: 'Deneme Varlık', content: '---\ntitle: x\n---\nG\n' })
     ),
-    { path: 'wiki/entities/deneme-varlik.md', created: true }
+    {
+      path: 'wiki/entities/deneme-varlik.md',
+      created: true,
+      okfFindings: [
+        {
+          path: 'wiki/entities/deneme-varlik.md',
+          rule: 'required.status',
+          severity: 'warn',
+          message: "Required field 'status' is missing.",
+        },
+        {
+          path: 'wiki/entities/deneme-varlik.md',
+          rule: 'required.sources',
+          severity: 'warn',
+          message: "Required field 'sources' is missing.",
+        },
+        {
+          path: 'wiki/entities/deneme-varlik.md',
+          rule: 'required.verified',
+          severity: 'warn',
+          message: "Required field 'verified' is missing.",
+        },
+        {
+          path: 'wiki/entities/deneme-varlik.md',
+          rule: 'required.stale_after',
+          severity: 'warn',
+          message: "Required field 'stale_after' is missing.",
+        },
+        {
+          path: 'wiki/entities/deneme-varlik.md',
+          rule: 'recommended.aliases',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a aliases list.',
+        },
+        {
+          path: 'wiki/entities/deneme-varlik.md',
+          rule: 'recommended.keywords',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a keywords list.',
+        },
+      ],
+      linkFindings: [],
+    }
   );
   assert.deepEqual(entryLines(await readIndexText(f)), ['- [Deneme Varlık](entities/deneme-varlik.md)']);
 });
@@ -62,7 +104,49 @@ test('BA21-SLUG4: create concept uses the same rule; Çağrı and Ağrı are dis
     okJson(
       await call(f.client, 'wiki_create', { type: 'concept', name: 'ğüşıöç', content: '---\ntitle: x\n---\nG\n' })
     ),
-    { path: 'wiki/concepts/gusioc.md', created: true }
+    {
+      path: 'wiki/concepts/gusioc.md',
+      created: true,
+      okfFindings: [
+        {
+          path: 'wiki/concepts/gusioc.md',
+          rule: 'required.status',
+          severity: 'warn',
+          message: "Required field 'status' is missing.",
+        },
+        {
+          path: 'wiki/concepts/gusioc.md',
+          rule: 'required.sources',
+          severity: 'warn',
+          message: "Required field 'sources' is missing.",
+        },
+        {
+          path: 'wiki/concepts/gusioc.md',
+          rule: 'required.verified',
+          severity: 'warn',
+          message: "Required field 'verified' is missing.",
+        },
+        {
+          path: 'wiki/concepts/gusioc.md',
+          rule: 'required.stale_after',
+          severity: 'warn',
+          message: "Required field 'stale_after' is missing.",
+        },
+        {
+          path: 'wiki/concepts/gusioc.md',
+          rule: 'recommended.aliases',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a aliases list.',
+        },
+        {
+          path: 'wiki/concepts/gusioc.md',
+          rule: 'recommended.keywords',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a keywords list.',
+        },
+      ],
+      linkFindings: [],
+    }
   );
   const cagri = okJson(
     await call(f.client, 'wiki_create', { type: 'entity', name: 'Çağrı Merkezi', content: '---\ntitle: x\n---\nG\n' })

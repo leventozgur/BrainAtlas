@@ -71,7 +71,7 @@ const helpUsages = Object.freeze({
   compact:
     'brainatlas compact --page wiki/<path>.md (--plan | --apply) [--keep N] [--older-than YYYY-MM-DD] [--vault PATH] [--json]',
   usage: 'brainatlas usage [--days N] [--json] | brainatlas usage feedback useful|not-useful',
-  wiki: `brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path> [--anchor A] [--max-chars N] | list [--type T] | status | lint | write <path> [--dry-run] [--expect-sha256 H] (content on stdin) | update <path> [--append] [--expect-sha256 H] [--frontmatter-json JSON] [--dry-run] (content on stdin) | create <${PAGE_TYPES.join('|')}> <name...> [--dry-run] (content on stdin) | link <path> [--dry-run] | reindex [--dry-run]  [--vault PATH] [--json]`,
+  wiki: `brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path> [--anchor A] [--max-chars N] | list [--type T] | status | lint | write <path> [--dry-run] [--expect-sha256 H] (content on stdin) | update <path> [--append] [--expect-sha256 H] [--frontmatter-json JSON] [--dry-run] (content on stdin) | create <${PAGE_TYPES.join('|')}> <name...> [--dry-run] (content on stdin) | link <path> [--dry-run] | reindex [--dry-run]  [--vault PATH] [--json]  (write, update and create also accept [--log-note TEXT])`,
   standard: 'brainatlas standard migrate [--plan | --apply] [--force] [--prune-backups] [--json]',
   plan: 'brainatlas plan list | show <project> [--max-chars N] | new <slug> --title T --purpose P [--status S] | add <project> <title...> [--status S] [--id X] | set <project> [<task>] <status>  [--expect-sha256 H] [--dry-run] [--vault PATH] [--json]',
   ui: 'brainatlas ui [--no-open] [--json]',
@@ -234,6 +234,12 @@ export async function main(argv = process.argv.slice(2), env = process.env, depe
   if (command === '--help' || command === '-h' || command === 'help') {
     const topic = command === 'help' ? args.find((argument) => !argument.startsWith('--')) : undefined;
     await showHelp(topic, { paths, env, output, json });
+    return;
+  }
+  const terminator = args.indexOf('--');
+  const optionArgs = terminator < 0 ? args : args.slice(0, terminator);
+  if (command && !command.startsWith('-') && (optionArgs.includes('--help') || optionArgs.includes('-h'))) {
+    await showHelp(command, { paths, env, output, json });
     return;
   }
   const context = {

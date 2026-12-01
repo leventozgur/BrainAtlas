@@ -7,7 +7,7 @@ not duplicated. `write`, `update`, `create`, `link` and `reindex` change the Wik
 `lint` are read-only.
 
 ```text
-brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path> [--anchor A] [--max-chars N] | list [--type T] | status | lint | write <path> [--dry-run] [--expect-sha256 H] (content on stdin) | update <path> [--append] [--expect-sha256 H] [--frontmatter-json JSON] [--dry-run] (content on stdin) | create <entity|concept|source|summary|query> <name...> [--dry-run] (content on stdin) | link <path> [--dry-run] | reindex [--dry-run]  [--vault PATH] [--json]
+brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path> [--anchor A] [--max-chars N] | list [--type T] | status | lint | write <path> [--dry-run] [--expect-sha256 H] (content on stdin) | update <path> [--append] [--expect-sha256 H] [--frontmatter-json JSON] [--dry-run] (content on stdin) | create <entity|concept|source|summary|query> <name...> [--dry-run] (content on stdin) | link <path> [--dry-run] | reindex [--dry-run]  [--vault PATH] [--json]  (write, update and create also accept [--log-note TEXT])
 ```
 
 | Subcommand | MCP tool | Arguments |
@@ -17,9 +17,9 @@ brainatlas wiki query <text> [--limit N] [--compact] [--provenance] | read <path
 | `list` | `wiki_list_pages` | `--type T` is optional |
 | `status` | `wiki_status` | none |
 | `lint` | `wiki_lint` | none |
-| `write <path>` | `wiki_write_page` | exactly one path ending in `.md`; content (frontmatter and body) on standard input; `--expect-sha256 H` and `--dry-run` are optional |
-| `update <path>` | `wiki_update_page` | exactly one path ending in `.md`; body text on standard input; `--append` adds it to the existing body instead, `--frontmatter-json JSON` merges frontmatter, and `--expect-sha256 H` and `--dry-run` are optional |
-| `create <entity\|concept\|source\|summary\|query> <name…>` | `wiki_create` | the page type, the name (all remaining words joined by one space) and optional content on standard input; `--dry-run` is optional |
+| `write <path>` | `wiki_write_page` | exactly one path ending in `.md`; content (frontmatter and body) on standard input; `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
+| `update <path>` | `wiki_update_page` | exactly one path ending in `.md`; body text on standard input; `--append` adds it to the existing body instead, `--section ANCHOR` replaces that one section with it, `--frontmatter-json JSON` merges frontmatter, and `--expect-sha256 H`, `--log-note TEXT` and `--dry-run` are optional |
+| `create <entity\|concept\|source\|summary\|query> <name…>` | `wiki_create` | the page type, the name (all remaining words joined by one space) and optional content on standard input; `--log-note TEXT` and `--dry-run` are optional |
 | `link <path>` | `wiki_add_crosslinks` | exactly one path ending in `.md`; `--dry-run` is optional |
 | `reindex` | `wiki_update_index` | none; `--dry-run` is optional |
 
@@ -61,23 +61,45 @@ does not end in `.md`, more than one path and input over 1 MiB are `E_ARGUMENT`;
 does not wait for input and fails the same way.
 
 `--expect-sha256 H` takes the 64-character SHA-256 hex digest `brainatlas wiki read` returned. A different hash on disk
-is `E_CONFLICT` and nothing is written. `--vault`/`BRAINATLAS_VAULT` choose the vault as for the read commands.
+is `E_CONFLICT` and nothing is written. Replacing an existing page without `--expect-sha256` is refused with
+`E_SHA_REQUIRED` by default; run `brainatlas wiki read <path>` first and pass the returned hash. Creating a page needs no
+hash, and `brainatlas config set writes.requireExpectedSha false` restores the old behaviour. `--vault`/`BRAINATLAS_VAULT`
+choose the vault as for the read commands.
 
 A successful write appends exactly one `write-page` entry to `wiki/log.md`. With `--json` the output is:
 
 ```json
-{ "ok": true, "path": "wiki/concepts/example.md", "created": true, "updated": false, "dryRun": false, "okfFindings": [] }
+{ "ok": true, "path": "wiki/concepts/example.md", "created": true, "updated": false, "dryRun": false, "okfFindings": [], "linkFindings": [] }
 ```
 
 `sha256` is added when `--expect-sha256` was given. `created` is true when the page did not exist before; `updated` is
 its negation. Without `--json` the command prints `Wrote wiki/<path> (created|updated).` and one line per OKF finding.
 
+When the written body has local Markdown links that do not resolve, `--json` output carries them in `linkFindings`, one
+item per distinct target: `{ "target": "concepts/missing.md", "severity": "error", "rule": "broken-link" }`. Targets resolve
+from the page's folder; `#fragment` and `?query` are stripped, and external URLs, `#anchor`-only links and non-`.md`
+targets are ignored. A link to the page itself is not broken. `linkFindings` is always present (`[]` when clean); the MCP
+write tool returns the same array. Findings never block the write. `okfFindings` is the array the write tool returned for
+the page as stored.
+
+`--log-note TEXT` stores a one-line description in that call's own log record:
+`- <ISO> {"action":"write-page","path":"wiki/concepts/example.md","note":"<note>"}`. The note is trimmed and must be
+1 to 300 characters with no CR, LF, U+0085, U+2028, U+2029 or other C0/C1 control character; it is scanned like page
+content, so a secret-like note fails with `E_SECRET_DETECTED`. An invalid note fails with `E_INVALID_INPUT`. In both
+cases no page, index or log line is written. Only the page's own record gets the note; a following `update-index`
+record has none. Without `--log-note` the log line is unchanged.
+
 ## Updating, creating and linking pages
 
 `brainatlas wiki update <path>` reads body text from standard input and sends `patch: {body}`; with `--append` it sends
-`patch: {append}` instead. `--frontmatter-json '{"status":"confirmed"}'` adds `patch.frontmatter`, merged into the
-existing frontmatter. The target page must already exist, and `--expect-sha256 H` refuses with `E_CONFLICT` when its
-bytes differ.
+`patch: {append}` instead. `--section <anchor>` sends `patch: {section, content}`: only that section — its heading line
+through its last non-blank line — is replaced with the standard input text, and the rest of the page, including the blank
+lines after it, keeps its text; line endings follow the page's current bytes (an all-CRLF page stays all-CRLF, otherwise
+the page is written with LF); the anchor is the one `wiki read --anchor` reports, and an unknown anchor fails
+with `E_INVALID_INPUT: Unknown anchor.` without writing. `--frontmatter-json '{"status":"confirmed"}'` adds
+`patch.frontmatter`, merged into the existing frontmatter (also with `--section`). The target page must already exist,
+`--expect-sha256 H` refuses with `E_CONFLICT` when its bytes differ, and updating without it is `E_SHA_REQUIRED` by
+default (the same `brainatlas wiki read <path>` hint applies).
 
 `brainatlas wiki create <entity|concept|source|summary|query> <name…>` reads optional page content from standard input and
 sends `{type, name, content}` to `wiki_create`: the same path, frontmatter, index line and `create-<type>` log action.
@@ -105,7 +127,8 @@ Existing pages are never renamed, and `brainatlas wiki lint` reports their viola
 `wiki_add_crosslinks`); it never changes the linked pages.
 
 All three follow the same standard-input rules as `write` (1 MiB, an interactive terminal is refused), return
-`E_READ_ONLY` when the configured vault has `readOnly: true`, and support `--dry-run`.
+`E_READ_ONLY` when the configured vault has `readOnly: true`, support `--dry-run`, and accept `--log-note TEXT` for
+their own `update-page` or `create-<type>` log record.
 
 ## OKF findings and errors
 
@@ -122,6 +145,7 @@ the rule ids; nothing is written. With the default `warn` level the page is writ
 | `E_PATH_ESCAPE` | the path is absolute, contains `..` or a backslash, leaves `wiki/`, or names `index.md`, `log.md` or the lock file |
 | `E_SECRET_DETECTED` | the path or content looks secret; the page and `wiki/log.md` stay unchanged |
 | `E_CONFLICT` | the page on disk does not match `--expect-sha256` |
+| `E_SHA_REQUIRED` | an existing page would be overwritten without `--expect-sha256` (default `writes.requireExpectedSha: true`) |
 
 ## Reindexing the index
 

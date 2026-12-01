@@ -10,7 +10,7 @@ const PAGE_PATH = 'entities/p.md';
 const PAGE = '---\ntype: entity\ntitle: Patch Sayfası\nstatus: active\n---\nEski gövde 🧪\n';
 
 async function fixture(t) {
-  return startServer(t, { files: { [PAGE_PATH]: PAGE } });
+  return startServer(t, { requireExpectedSha: false, files: { [PAGE_PATH]: PAGE } });
 }
 async function readParsed(f) {
   return matter(await readFile(join(f.wiki, PAGE_PATH), 'utf8'));
@@ -65,7 +65,49 @@ test('valid frontmatter patch merges into existing frontmatter and keeps the bod
         patch: { frontmatter: { status: 'confirmed', tags: ['x'] } },
       })
     ),
-    { path: 'wiki/entities/p.md', updated: true }
+    {
+      path: 'wiki/entities/p.md',
+      updated: true,
+      okfFindings: [
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.generated',
+          severity: 'warn',
+          message: "Required field 'generated' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.sources',
+          severity: 'warn',
+          message: "Required field 'sources' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.verified',
+          severity: 'warn',
+          message: "Required field 'verified' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'required.stale_after',
+          severity: 'warn',
+          message: "Required field 'stale_after' is missing.",
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'recommended.aliases',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a aliases list.',
+        },
+        {
+          path: 'wiki/entities/p.md',
+          rule: 'recommended.keywords',
+          severity: 'warn',
+          message: 'Entity and concept pages should include a keywords list.',
+        },
+      ],
+      linkFindings: [],
+    }
   );
   const parsed = await readParsed(f);
   assert.equal(parsed.data.status, 'confirmed');

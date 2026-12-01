@@ -14,7 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const sha = (text) => createHash('sha256').update(text).digest('hex');
 const PAGE = '---\ntitle: Shared\n---\nAlpha body.\n';
 
-async function fixture(t, { readOnly = false } = {}) {
+async function fixture(t, { readOnly = false, requireExpectedSha } = {}) {
   const home = await mkdtemp(resolve(tmpdir(), 'ba25-sha-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const vault = resolve(home, 'vault');
@@ -26,6 +26,7 @@ async function fixture(t, { readOnly = false } = {}) {
   const config = defaultConfig('lite');
   config.vault.path = vault;
   config.readOnly = readOnly;
+  if (requireExpectedSha !== undefined) config.writes = { requireExpectedSha };
   const configFile = resolve(home, 'config.json');
   await writeFile(configFile, JSON.stringify(config));
   const transport = new StdioClientTransport({
@@ -158,7 +159,7 @@ test('an expectedSha256 that is not a SHA-256 hex digest is refused as invalid i
 });
 
 test('calls without expectedSha256 keep the previous behaviour, including overwrite of a changed page', async (t) => {
-  const { client, page } = await fixture(t);
+  const { client, page } = await fixture(t, { requireExpectedSha: false });
   const next = '---\ntitle: Shared\n---\nDelta.\n';
   const result = await ok(client, 'wiki_update_page', { path: 'concepts/shared.md', content: next });
   assert.equal(result.updated, true);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { OPERATIONS } from '../../packages/core/src/index.mjs';
+import { OPERATIONS, adapterKit } from '../../packages/core/src/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -265,7 +265,13 @@ test('an edited skill file blocks uninstall and a pre-existing skill file is bac
   assert.equal(installed.result.status, 0, installed.result.stderr);
   const files = await tree(conflict.home);
   assert.equal(files['.claude/skills/brainatlas/SKILL.md'], skillText(conflict.shim));
-  const backup = Object.keys(files).find((file) => file.startsWith('.claude/skills/brainatlas/SKILL.md.bak.'));
+  const backup = Object.keys(files).find((file) =>
+    /install-backups\/claude-code\/\.claude\/skills\/brainatlas\/SKILL\.md\.\d/.test(file)
+  );
+  assert.equal(
+    Object.keys(files).some((file) => file.includes('SKILL.md.bak.')),
+    false
+  );
   assert.ok(backup);
   assert.equal(files[backup], 'my own skill\n');
 });
@@ -626,13 +632,16 @@ test('a pre-existing skill file is planned with a warning and replaced with a ba
   assert.equal(planned.needsConfirmation, true);
   assert.ok(
     planned.warnings.includes(
-      'Existing ~/.claude/skills/brainatlas/SKILL.md is not managed by BrainAtlas; it will be backed up to SKILL.md.bak.20261108T101112000Z and replaced.'
+      'Existing ~/.claude/skills/brainatlas/SKILL.md is not managed by BrainAtlas; it will be backed up under install-backups/claude-code/ in the BrainAtlas data directory and replaced.'
     )
   );
   await claudeCode.apply(planned, ctx);
   assert.equal(await readFile(join(home, '.claude/skills/brainatlas/SKILL.md'), 'utf8'), skillText(shimPath));
   assert.equal(
-    await readFile(join(home, '.claude/skills/brainatlas/SKILL.md.bak.20261108T101112000Z'), 'utf8'),
+    await readFile(
+      adapterKit.backupTarget(ctx, 'claude-code', join(home, '.claude/skills/brainatlas/SKILL.md')),
+      'utf8'
+    ),
     'my own skill\n'
   );
 });

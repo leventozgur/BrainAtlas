@@ -54,7 +54,49 @@ test('create entity on a hand-edited LF index: exactly one line is added, under 
   const created = okJson(
     await call(f.client, 'wiki_create', { type: 'entity', name: 'Deneme Varlik', content: 'Ev.' })
   );
-  assert.deepEqual(created, { path: 'wiki/entities/deneme-varlik.md', created: true });
+  assert.deepEqual(created, {
+    path: 'wiki/entities/deneme-varlik.md',
+    created: true,
+    okfFindings: [
+      {
+        path: 'wiki/entities/deneme-varlik.md',
+        rule: 'required.status',
+        severity: 'warn',
+        message: "Required field 'status' is missing.",
+      },
+      {
+        path: 'wiki/entities/deneme-varlik.md',
+        rule: 'required.sources',
+        severity: 'warn',
+        message: "Required field 'sources' is missing.",
+      },
+      {
+        path: 'wiki/entities/deneme-varlik.md',
+        rule: 'required.verified',
+        severity: 'warn',
+        message: "Required field 'verified' is missing.",
+      },
+      {
+        path: 'wiki/entities/deneme-varlik.md',
+        rule: 'required.stale_after',
+        severity: 'warn',
+        message: "Required field 'stale_after' is missing.",
+      },
+      {
+        path: 'wiki/entities/deneme-varlik.md',
+        rule: 'recommended.aliases',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a aliases list.',
+      },
+      {
+        path: 'wiki/entities/deneme-varlik.md',
+        rule: 'recommended.keywords',
+        severity: 'warn',
+        message: 'Entity and concept pages should include a keywords list.',
+      },
+    ],
+    linkFindings: [],
+  });
   const after = await readIndex(f);
   const { at, line } = singleInsertion(before, after);
   assert.equal(line, '- [Deneme Varlik](entities/deneme-varlik.md)');

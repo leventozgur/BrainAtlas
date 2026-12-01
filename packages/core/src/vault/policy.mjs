@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { packageRootFromUrl } from '../paths/index.mjs';
-import { atomicWriteFile } from '../util/index.mjs';
+import { backupStamp, writeBackupFile } from '../adapter-kit/backup.mjs';
+import { atomicWriteFile, ensurePrivateDir } from '../util/index.mjs';
 import { toolNames } from '../meta/catalog.mjs';
 
 const root = packageRootFromUrl(import.meta.url);
@@ -60,6 +61,7 @@ export const POLICY_HASHES = Object.freeze({
     '2bf578ecbdcc202c04adf06b33116066181537211726d1a35199311850566234',
     '0661b8fddf8a2c74100a44aa07b5506932efd50c3cf7d85db1b679a9b8aca6ee',
     '44b470b59da25a993ec9c08c631cf14a60cdf0b729a2fdf441a15bdd90bf591f',
+    '8cbe39f4ec91c31c0ce078e4aa07b87996af74e29e4f6108688c2bcbc09c0b37',
   ]),
 });
 
@@ -99,8 +101,12 @@ async function fileState(base, name) {
   }
 }
 
-const backupFile = (file) => `${file}.bak.${new Date().toISOString().replace(/[:.]/g, '-')}`;
 const writePolicy = (file, content, mode) => atomicWriteFile(file, content, { mode });
+async function backupPolicy(base, stamp, name, text) {
+  const dir = join(base, '.brainatlas', 'backups', stamp);
+  await ensurePrivateDir(dir, { root: join(base, '.brainatlas', 'backups') });
+  await writeBackupFile(join(dir, name), text);
+}
 
 /**
  * @param {{vaultDir: string, plan?: boolean, force?: boolean}} options
@@ -108,6 +114,7 @@ const writePolicy = (file, content, mode) => atomicWriteFile(file, content, { mo
 export async function refreshVaultPolicy({ vaultDir, plan = false, force = false }) {
   const changes = [];
   const warnings = [];
+  const stamp = backupStamp(new Date(), { style: 'dash' });
   let needsConfirmation = false;
   let base;
   try {
@@ -166,7 +173,7 @@ export async function refreshVaultPolicy({ vaultDir, plan = false, force = false
           continue;
         }
         if (!plan) {
-          await writePolicy(backupFile(state.path), state.text, state.mode);
+          await backupPolicy(base, stamp, file.name, state.text);
           await writePolicy(state.path, head + block + tail, state.mode);
         }
         changes.push({ path: file.name, action: 'update' });
@@ -207,7 +214,7 @@ export async function refreshVaultPolicy({ vaultDir, plan = false, force = false
       ? `<!-- brainatlas:previous -->\n${prefix.endsWith('\n') ? prefix : `${prefix}\n`}<!-- /brainatlas:previous -->\n`
       : '';
     if (!plan) {
-      await writePolicy(backupFile(state.path), state.text, state.mode);
+      await backupPolicy(base, stamp, file.name, state.text);
       await writePolicy(state.path, block + previous + suffix, state.mode);
     }
     changes.push({ path: file.name, action: 'update' });

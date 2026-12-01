@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, normalize } from 'node:path';
+import { BACKUP_DIR, backupTarget } from '../adapter-kit/backup.mjs';
 import { BrainAtlasError } from '../util/errors.mjs';
+import { ensurePrivateDir } from '../util/index.mjs';
 import { readStandard, STANDARD_VERSION, VAULT_STANDARD_KEYS } from './standard.mjs';
 
 export * from './standard.mjs';
 
-/** @typedef {{schemaVersion:1,profile:'lite'|'full'|'custom',channel?:'mcp'|'cli',channels?:{'claude-code'?:'mcp'|'cli',codex?:'mcp'|'cli','copilot-vscode'?:'mcp'|'cli','gemini-cli'?:'mcp'|'cli',kiro?:'mcp'|'cli'},vault:{path:string},modules:string[],agents:string[],scope:'global'|'vault',retrieval:{budgetChars:number,abstainThreshold:number,exclude?:string[],shadow?:{abstainThreshold:number},pullLowConfidence?:boolean},hooks:{mode:'normal'|'economic'|'manual',deadlineMs:number,disclosure?:'full'|'progressive'},safety:{secretFilter:boolean,extraDenyGlobs:string[],allow?:Array<{path:string,ruleId:string,sha256?:string}>},okf:{level:'warn'|'strict'},sync:{transport:string|null,options:object},semantic:{enabled:boolean,baseUrl:string,model:string,dims:number,queryPrefix:string,documentPrefix:string,minScore:number,mode:'semantic-primary'|'rrf',timeoutMs:number,indexTimeoutMs:number,indexBatchSize:number,keepAlive?:string,allowRemote:boolean},maintain?:{synthesis?:{mode?:'off'|'shadow'|'on',command?:string[],pagesPerWeek?:number,maxInputChars?:number,maxCallsPerWeek?:number,maxUsdPerWeek?:number,usdPer1kTokens?:number,timeoutMs?:number}},stateDir?:string,telemetry:false,readOnly:boolean,node:{path:string}}} Config */
+/** @typedef {{schemaVersion:1,profile:'lite'|'full'|'custom',channel?:'mcp'|'cli',channels?:{'claude-code'?:'mcp'|'cli',codex?:'mcp'|'cli','copilot-vscode'?:'mcp'|'cli','gemini-cli'?:'mcp'|'cli',kiro?:'mcp'|'cli'},vault:{path:string},modules:string[],agents:string[],scope:'global'|'vault',retrieval:{budgetChars:number,abstainThreshold:number,exclude?:string[],shadow?:{abstainThreshold:number},pullLowConfidence?:boolean},hooks:{mode:'normal'|'economic'|'manual',deadlineMs:number,disclosure?:'full'|'progressive'},safety:{secretFilter:boolean,extraDenyGlobs:string[],allow?:Array<{path:string,ruleId:string,sha256?:string}>},okf:{level:'warn'|'strict'},sync:{transport:string|null,options:object},semantic:{enabled:boolean,baseUrl:string,model:string,dims:number,queryPrefix:string,documentPrefix:string,minScore:number,mode:'semantic-primary'|'rrf',timeoutMs:number,indexTimeoutMs:number,indexBatchSize:number,keepAlive?:string,allowRemote:boolean},writes?:{requireExpectedSha:boolean},maintain?:{synthesis?:{mode?:'off'|'shadow'|'on',command?:string[],pagesPerWeek?:number,maxInputChars?:number,maxCallsPerWeek?:number,maxUsdPerWeek?:number,usdPer1kTokens?:number,timeoutMs?:number}},stateDir?:string,keepReleases?:number,telemetry:false,readOnly:boolean,node:{path:string}}} Config */
 
 export const CHANNEL_AGENTS = Object.freeze(['claude-code', 'codex', 'copilot-vscode', 'gemini-cli', 'kiro']);
 
@@ -138,6 +140,11 @@ export const CONFIG_SCHEMA = {
       },
       additionalProperties: false,
     },
+    writes: {
+      type: 'object',
+      properties: { requireExpectedSha: { type: 'boolean' } },
+      additionalProperties: false,
+    },
     maintain: {
       type: 'object',
       properties: {
@@ -158,6 +165,7 @@ export const CONFIG_SCHEMA = {
       },
       additionalProperties: false,
     },
+    keepReleases: { type: 'integer', minimum: 0 },
     telemetry: { const: false },
     readOnly: { type: 'boolean' },
     node: { type: 'object', required: ['path'], properties: { path: { type: 'string' } }, additionalProperties: false },
@@ -377,6 +385,7 @@ export function validateConfig(obj) {
     errors.push(
       error('safety.secretFilter', 'E_LOCKED_KEY', 'safety.secretFilter can only be disabled in the custom profile.')
     );
+  if (obj?.keepReleases === 1) errors.push(error('keepReleases', 'E_MINIMUM', 'keepReleases must be 0 or at least 2.'));
   if (obj?.semantic?.baseUrl !== undefined) {
     try {
       const url = new URL(obj.semantic.baseUrl);
@@ -477,7 +486,7 @@ export async function loadConfig(options) {
     throw new BrainAtlasError('E_CONFIG_PARSE', 'Configuration file is not valid JSON.');
   }
   if (!Number.isInteger(value?.schemaVersion) || value.schemaVersion < 1) {
-    const migrated = await migrateConfig(text, { backupDir: dirname(paths.configFile), dryRun: readOnly });
+    const migrated = await migrateConfig(text, { ...backupOptions(paths, env), dryRun: readOnly });
     value = migrated.config;
     if (migrated.applied.length && !readOnly) await saveConfig(value, { paths });
   }
@@ -579,8 +588,17 @@ export function unsetConfigValue(cfg, dottedKey) {
   return out;
 }
 
+function backupOptions(paths, env) {
+  if (typeof paths.dataDir !== 'string' || typeof env?.HOME !== 'string' || !env.HOME)
+    return { backupDir: dirname(paths.configFile) };
+  return {
+    backupFile: backupTarget({ env, paths, now: new Date() }, 'core', paths.configFile, { style: 'dash' }),
+    backupRoot: join(paths.dataDir, BACKUP_DIR),
+  };
+}
+
 export async function migrateConfig(objOrText, options = {}) {
-  const { backupDir, now = new Date(), sourceText, dryRun = false, migrations } = options;
+  const { backupDir, backupFile, backupRoot, now = new Date(), sourceText, dryRun = false, migrations } = options;
   let obj = objOrText;
   if (typeof objOrText === 'string') {
     try {
@@ -610,9 +628,11 @@ export async function migrateConfig(objOrText, options = {}) {
     throw new BrainAtlasError('E_CONFIG_INVALID', 'Migrated configuration is invalid.', validation.errors);
   if (!applied.length) return { config: current, applied, backupPath: null };
   if (dryRun) return { config: current, applied, backupPath: null };
-  if (!backupDir) throw new BrainAtlasError('E_BACKUP_DIR', 'A backup directory is required for migration.');
-  await mkdir(backupDir, { recursive: true });
-  const backupPath = join(backupDir, `config.json.bak.${now.toISOString()}`);
+  if (!backupDir && !backupFile)
+    throw new BrainAtlasError('E_BACKUP_DIR', 'A backup directory is required for migration.');
+  if (backupFile) await ensurePrivateDir(dirname(backupFile), { root: backupRoot });
+  else await mkdir(backupDir, { recursive: true });
+  const backupPath = backupFile ?? join(backupDir, `config.json.bak.${now.toISOString()}`);
   const backupText = sourceText ?? (typeof objOrText === 'string' ? objOrText : `${JSON.stringify(obj)}\n`);
   await writeFile(backupPath, backupText, { flag: 'wx', mode: 0o600 });
   return { config: current, applied, backupPath };

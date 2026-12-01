@@ -111,10 +111,11 @@ export function parsePlanArguments(argv) {
   return { sub, vault, args, ...(dryRun ? { dryRun: true } : {}) };
 }
 
-function toolFailure(text) {
+function toolFailure(text, cause) {
   const match = /^(E_[A-Z0-9_]+): ([\s\S]*)$/u.exec(text);
   if (!match) return failure('E_PLAN_TOOL', text);
-  return failure(match[1], match[2]);
+  const refused = failure(match[1], match[2]);
+  return cause ? Object.assign(refused, { safeCause: cause }) : refused;
 }
 
 export async function runPlanCommand(argv, { env = process.env } = {}) {
@@ -127,8 +128,8 @@ export async function runPlanCommand(argv, { env = process.env } = {}) {
   if (changes && options.config.readOnly === true)
     throw failure('E_READ_ONLY', 'The vault is read-only (readOnly: true).');
   if (changes && dryRun) options.dryRun = true;
-  const result = await callToolInProcess(options, TOOL_FOR[sub], args);
-  if (result.isError) throw toolFailure(result.text);
+  const result = await callToolInProcess({ ...options, surface: 'cli' }, TOOL_FOR[sub], args);
+  if (result.isError) throw toolFailure(result.text, result.cause);
   let value;
   try {
     value = JSON.parse(result.text);

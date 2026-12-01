@@ -124,6 +124,7 @@ test('BA96 CLI write and lint use the same naming rule and strict refusal', asyn
     updated: false,
     dryRun: false,
     okfFindings: [],
+    linkFindings: [],
     warnings: ['wiki/concepts/Bad Name.md: name is not lowercase kebab-case'],
   });
   const lint = f.json(['lint']);

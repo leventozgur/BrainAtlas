@@ -25,6 +25,7 @@ async function fixture(t, mutate) {
   await initVault(vault);
   const config = defaultConfig('lite');
   config.vault.path = vault;
+  config.writes = { requireExpectedSha: false };
   if (mutate) mutate(config);
   return {
     vault,

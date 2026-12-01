@@ -23,6 +23,7 @@ A server that finds a different release installed refuses write tools with `E_ST
 | Code | Meaning |
 | --- | --- |
 | `E_STALE_SERVER` | the MCP server runs an older release than the installed one; restart the agent session |
+| `release-prune-skipped-unknown-server` | `update` (and `update --plan`) did not prune old release folders because a running MCP server does not report its release; restart the agent sessions and update again |
 
 Doctor warnings never change `ok`. A configured agent without a write path warns `<agent> has no write path (channel <channel>); run brainatlas agent refresh <agent>.` unless the configuration is read-only. An installed hook that never ran warns `<agent> hook is installed but has never run.`, and one older than seven days warns `<agent> hook last ran <N> days ago.` A state directory under the state root that does not match the configured vault is listed and warned about; nothing is deleted automatically.
 
@@ -44,8 +45,16 @@ Doctor warnings never change `ok`. A configured agent without a write path warns
 | Semantic index is stale | Run `brainatlas semanticIndex` and check `brainatlas semanticStatus`. |
 
 
+### Unexpected errors (`E_MCP_OPERATION`)
+
+`E_MCP_OPERATION: operation failed (cause: ENOENT, syscall: open, path: templates/pages/concept.md).` names what failed without exposing content: the system error code, the call, and a path relative to the vault, the installed release or `state/` (omitted when it is elsewhere). `--json` output and `standard migrate` reports carry the same data as `cause`. Every such error is also appended to `errors.log` in the BrainAtlas state directory (`0600`, rotated to `errors.log.1` above 256 KiB); attach its last lines to a bug report. Set `BRAINATLAS_DEBUG=1` to print the same record to stderr as well.
+
 ## Slow or interrupted semantic indexing
 
 - **Indexing takes a long time:** Run `brainatlas semanticSetup --dry-run` to see the pending chunk count. Run setup while the machine is idle; duration depends on the hardware. Increase `semantic.indexTimeoutMs` if individual requests time out.
 - **Indexing stopped partway through:** Run `brainatlas semanticSetup --yes` again to resume saved chunks. Check `partialChunks` with `brainatlas semanticStatus`.
 - **Another indexing operation is running:** Wait for it to finish before running `brainatlas semanticIndex` again. An abandoned lock is recovered automatically.
+
+## Where are my backups
+
+BrainAtlas backups of agent files live under `<dataDir>/install-backups/<adapter>/` (the path relative to HOME plus `.<UTC stamp>`), and vault policy backups under `<vault>/.brainatlas/backups/<stamp>/`. Older releases left `<file>.bak.<stamp>` next to the edited file. `brainatlas standard migrate --prune-backups` lists and removes all but the newest 3 per file; it never touches names that do not match BrainAtlas stamps. `brainatlas uninstall` leaves `install-backups/<adapter>/` in place and prints `keptBackups` with the folder (relative to HOME) and a hint to delete it by hand; the vault and its `.brainatlas/backups` are preserved as before.

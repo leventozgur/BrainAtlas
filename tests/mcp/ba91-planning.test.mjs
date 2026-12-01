@@ -195,7 +195,9 @@ test('add_task appends at the end of ## Tasks, dates in UTC and derives the next
   assert.ok(project.includes(`## Tasks\n\n- [ready] PRJ-001-1 · Write it (${today()})\n\n## Evidence`));
   const show = await f.ok('plan_read', { project: 'PRJ-001' });
   assert.equal(show.file, 'projects/alpha.md');
-  assert.deepEqual(show.tasks, [{ id: 'PRJ-001-1', status: 'ready', title: 'Write it', date: today() }]);
+  assert.deepEqual(show.tasks, [
+    { id: 'PRJ-001-1', status: 'ready', title: 'Write it', date: today(), form: 'list', line: 11 },
+  ]);
 
   await write(
     f.vault,

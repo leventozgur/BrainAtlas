@@ -7,12 +7,13 @@ import {
   readFile,
   readdir,
   readlink,
+  realpath,
   rename,
   rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   defaultConfig,
@@ -31,6 +32,7 @@ import {
   vaultStateDir,
   absoluteVaultPath,
   pruneServers,
+  scanServers,
   staleServerFinding,
   formatStaleServers,
 } from '@brainatlas/core';
@@ -352,6 +354,71 @@ async function readJournal(paths) {
 async function clearJournal(paths) {
   await rm(journalPath(paths), { force: true });
 }
+const DEFAULT_KEEP_RELEASES = 2;
+const keepReleasesOf = (cfg) => (Number.isInteger(cfg?.keepReleases) ? cfg.keepReleases : DEFAULT_KEEP_RELEASES);
+
+async function installedReleases(paths) {
+  let entries;
+  try {
+    entries = await readdir(paths.releasesDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || !validVersion(entry.name)) continue;
+    try {
+      await lstat(join(paths.releasesDir, entry.name));
+      found.push({ version: entry.name });
+    } catch {
+      continue;
+    }
+  }
+  return found.sort((a, b) => compareVersions(b.version, a.version));
+}
+
+async function pruneReleases(paths, { keep, current, previous, incoming = 0, dryRun = false }) {
+  const result = { prunedReleases: [], keptInUse: [], warnings: [] };
+  if (!keep) return result;
+  const protectedVersions = new Set([current, previous].filter(Boolean).map((link) => link.slice('releases/'.length)));
+  const liveServers = scanServers(paths.stateDir).live;
+  if (liveServers.some((entry) => !entry.release)) {
+    result.warnings.push(
+      'release-prune-skipped-unknown-server: a running MCP server does not report its release; no release folders were pruned. Restart the agent and update again.'
+    );
+    return result;
+  }
+  const live = new Set(liveServers.map((entry) => entry.release));
+  const candidates = (await installedReleases(paths)).slice(Math.max(0, keep - incoming));
+  let realReleases;
+  try {
+    realReleases = await realpath(paths.releasesDir);
+  } catch {
+    return result;
+  }
+  for (const { version } of candidates) {
+    if (protectedVersions.has(version)) continue;
+    if (live.has(version)) {
+      result.keptInUse.push(version);
+      continue;
+    }
+    if (dryRun) {
+      result.prunedReleases.push(version);
+      continue;
+    }
+    try {
+      const target = join(paths.releasesDir, version);
+      const stat = await lstat(target);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || (await realpath(target)) !== join(realReleases, version))
+        throw new Error();
+      await rm(target, { recursive: true, force: true });
+      result.prunedReleases.push(version);
+    } catch {
+      result.warnings.push(`release-prune: could not remove releases/${version}; remove it manually.`);
+    }
+  }
+  return result;
+}
 const HOOK_CLIENTS = Object.freeze({
   'claude-code': 'claude',
   codex: 'codex',
@@ -616,6 +683,13 @@ export async function doctorResult(paths, env, now = new Date()) {
       warnings.push(formatKiroHook(finding));
     }
   }
+  if (keepReleasesOf(cfg) !== 0) {
+    const count = (await installedReleases(paths)).length;
+    if (count > keepReleasesOf(cfg) + 1)
+      warnings.push(
+        `release-accumulation: ${count} release folders are installed (keepReleases is ${keepReleasesOf(cfg)}); the next update prunes them.`
+      );
+  }
   const staleServers = [];
   if (checks.release) {
     try {
@@ -783,6 +857,32 @@ async function writeInstallEntrypoints(paths, env) {
     });
   }
   if (created.length) await recordCreatedDirectories(paths, created, env.HOME, roots);
+}
+
+async function keptBackupFiles(paths) {
+  const root = join(paths.dataDir, 'install-backups');
+  const found = [];
+  const visit = async (dir) => {
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) await visit(path);
+      else if (entry.isFile()) found.push(path);
+    }
+  };
+  for (const entry of await readdir(root, { withFileTypes: true }).catch(() => []))
+    if (entry.isDirectory()) await visit(join(root, entry.name));
+  return found;
+}
+
+async function keptBackupsReport(paths, env) {
+  if (!(await keptBackupFiles(paths)).length) return {};
+  const folder = join(paths.dataDir, 'install-backups');
+  const rel = env.HOME ? relative(env.HOME, folder) : '';
+  const display = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : folder;
+  return {
+    keptBackups: display,
+    keptBackupsHint: `Backups of files BrainAtlas changed were kept in ${display}; delete that folder by hand when you no longer need them.`,
+  };
 }
 
 async function removeAppDataPreserving(paths, keepFiles = [], vaultPath = null) {
@@ -957,6 +1057,7 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
     });
     output({
       ...(await uninstallManagedFiles(paths, { plan: true })),
+      ...(await keptBackupsReport(paths, env)),
       appDirectory: paths.dataDir,
       keepVault: true,
       adapters: cfg.agents || [],
@@ -984,6 +1085,8 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
   const preserved = activeManifest.files
     .filter((item) => item.beforeSha256 && item.path.startsWith(`${dataDir}${sep}`))
     .map((item) => item.path);
+  const kept = await keptBackupsReport(paths, env);
+  preserved.push(...(await keptBackupFiles(paths)));
   if (cfg.vault.path) preserved.push(resolve(cfg.vault.path));
   if (priorVault && typeof priorVault === 'string' && priorVault.startsWith('/')) preserved.push(priorVault);
   await removeAppDataPreserving(paths, preserved);
@@ -993,6 +1096,7 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
     action: 'uninstall',
     restored: restored.restored,
     vaultPreserved: true,
+    ...kept,
     warnings: adapterWarnings,
     scheduler,
     ...(maintainScheduler ? { maintainScheduler } : {}),
@@ -1092,7 +1196,12 @@ export async function update({ args, flag, value, json, plan, output, paths, env
     if (await exists(join(paths.releasesDir, manifest.version)))
       throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
     const staging = `releases/.staging-${process.pid}-${Date.now()}`;
+    const keep = keepReleasesOf(await loadConfig({ paths, env }).catch(() => null));
     if (plan) {
+      const pruning = await pruneReleases(paths, { keep, current: target, previous, incoming: 1, dryRun: true }).catch(
+        () => ({ prunedReleases: [], keptInUse: [], warnings: [] })
+      );
+      const planWarnings = pruning.warnings;
       output({
         action: 'update',
         version: manifest.version,
@@ -1100,6 +1209,9 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         from: archive,
         previous,
         target,
+        prunedReleases: pruning.prunedReleases,
+        keptInUse: pruning.keptInUse,
+        ...(planWarnings.length ? { warnings: planWarnings } : {}),
       });
       return;
     }
@@ -1140,14 +1252,23 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       const adapters = refreshAdapters(paths, env);
       await clearJournal(paths);
       pruneServers(paths.stateDir);
+      const pruning = await pruneReleases(paths, { keep, current: target, previous }).catch(() => ({
+        prunedReleases: [],
+        keptInUse: [],
+        warnings: ['release-prune: releases could not be pruned.'],
+      }));
       const stale = staleServerFinding(paths.stateDir, manifest.version);
+      const warnings = [...pruning.warnings, ...(stale ? [formatStaleServers(stale, manifest.version)] : [])];
       output({
         action: 'update',
         version: manifest.version,
         profile: manifest.profile,
         doctor: health,
         adapters,
-        ...(stale ? { staleServers: [stale], warnings: [formatStaleServers(stale, manifest.version)] } : {}),
+        prunedReleases: pruning.prunedReleases,
+        keptInUse: pruning.keptInUse,
+        ...(stale ? { staleServers: [stale] } : {}),
+        ...(warnings.length ? { warnings } : {}),
       });
       return;
     } catch (cause) {

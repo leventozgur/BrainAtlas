@@ -59,6 +59,13 @@ async function vault(t, name = 'vault') {
   return dir;
 }
 
+async function policyBackups(dir) {
+  const root = join(dir, '.brainatlas', 'backups');
+  const found = [];
+  for (const stamp of await readdir(root).catch(() => [])) found.push(join(root, stamp, 'AGENTS.md'));
+  return found;
+}
+
 test('POLICY_VERSION matches the current templates and the released hash table', async () => {
   assert.equal(POLICY_VERSION, 2);
   const agents = await template('templates/policy/AGENTS.md');
@@ -148,9 +155,13 @@ test('an edited managed block needs confirmation; --force backs up and repairs i
     await readFile(file, 'utf8'),
     `${managedPolicyBlock(await template('templates/policy/AGENTS.md'))}Mine.\n`
   );
-  const backups = (await readdir(dir)).filter((name) => name.startsWith('AGENTS.md.bak.'));
+  const backups = await policyBackups(dir);
   assert.equal(backups.length, 1);
-  assert.equal(await readFile(join(dir, backups[0]), 'utf8'), broken);
+  assert.equal(await readFile(backups[0], 'utf8'), broken);
+  assert.deepEqual(
+    (await readdir(dir)).filter((name) => name.includes('.bak.')),
+    []
+  );
 });
 
 test('previous released policy text with a user section upgrades and the user bytes survive', async (t) => {
@@ -163,6 +174,29 @@ test('previous released policy text with a user section upgrades and the user by
   const text = await readFile(join(dir, 'AGENTS.md'), 'utf8');
   assert.ok(text.startsWith(managedPolicyBlock(await template('templates/policy/AGENTS.md'))));
   assert.ok(text.endsWith(user));
+});
+
+test('the previous current policy text and its managed block upgrade to the logNote wording', async (t) => {
+  const current = await template('templates/policy/AGENTS.md');
+  const oldLine =
+    '- Add or update knowledge only when there is a verified, reusable finding. Preserve superseded history, update the index, and append a log entry.';
+  const newLine =
+    '- Add or update knowledge only when there is a verified, reusable finding. Preserve superseded history. Write tools update the index for new pages and append the log entry themselves; pass a one-line `logNote` describing the change instead of editing `wiki/log.md`.';
+  assert.ok(current.includes(newLine));
+  assert.equal(current.includes(oldLine), false);
+  const old = current.replace(newLine, oldLine);
+  assert.ok(POLICY_HASHES[2].includes(sha256(old)));
+  for (const source of [
+    old,
+    `<!-- brainatlas:managed v=2 sha256=${sha256(old)} -->\n${old}\n<!-- /brainatlas:managed -->\n`,
+  ]) {
+    const dir = await vault(t);
+    await writeFile(join(dir, 'AGENTS.md'), source);
+    const result = await refreshVaultPolicy({ vaultDir: dir });
+    assert.equal(result.needsConfirmation, false);
+    assert.equal(result.changes[0].action, 'update');
+    assert.equal(await readFile(join(dir, 'AGENTS.md'), 'utf8'), managedPolicyBlock(current));
+  }
 });
 
 test('unknown text without a block needs --force, which keeps it below the block', async (t) => {
@@ -181,8 +215,7 @@ test('unknown text without a block needs --force, which keeps it below the block
     await readFile(file, 'utf8'),
     `${managedPolicyBlock(await template('templates/policy/AGENTS.md'))}<!-- brainatlas:previous -->\n${mine}<!-- /brainatlas:previous -->\n`
   );
-  const backups = (await readdir(dir)).filter((name) => name.startsWith('AGENTS.md.bak.'));
-  assert.equal(backups.length, 1);
+  assert.equal((await policyBackups(dir)).length, 1);
 });
 
 test('a symlinked policy file is never followed', async (t) => {

@@ -89,7 +89,7 @@ test('BA-112 BA-120: doctor reports loose permissions with stable findings and n
   assert.ok(rels.includes(`state/${vaultId(f.vault)}/retrieval-index.json`));
   assert.ok(rels.includes('state/retrieval-index.json'));
   assert.ok(rels.includes('install-backups'));
-  assert.ok(rels.some((rel) => rel.endsWith('.claude.json/.claude.json.bak.2026-01-01T00-00-00-000Z')));
+  assert.ok(rels.some((rel) => rel === '~/.claude.json.bak.2026-01-01T00-00-00-000Z'));
   assert.ok(report.warnings.some((warning) => warning.startsWith('loose-permissions: install-backups ')));
   assert.equal(await modeOf(f.backups), 0o755);
 });
@@ -147,4 +147,18 @@ test('BA-120: a fresh init, write and query leave no loose state files or direct
   assert.equal(await modeOf(f.own), 0o700);
   assert.equal(await modeOf(f.paths.stateDir), 0o700);
   assert.deepEqual(f.json('doctor').permissions, []);
+});
+
+test('rc23 review: loose vault backups are reported relative to HOME and tightened by --apply', { skip }, async (t) => {
+  const f = await fixture(t);
+  const dir = join(f.vault, '.brainatlas', 'backups', '2026-01-01T00-00-00-000Z');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'AGENTS.md'), 'x');
+  await chmod(dir, 0o755);
+  await chmod(join(dir, 'AGENTS.md'), 0o644);
+  const paths = f.json('doctor').permissions.map((finding) => finding.path);
+  assert.ok(paths.some((path) => path.endsWith('.brainatlas/backups/2026-01-01T00-00-00-000Z/AGENTS.md')));
+  assert.equal(f.json('standard', 'migrate', '--apply').error, undefined);
+  assert.equal(await modeOf(dir), 0o700);
+  assert.equal(await modeOf(join(dir, 'AGENTS.md')), 0o600);
 });

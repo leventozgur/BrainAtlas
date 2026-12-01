@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep, posix } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, posix, win32 } from 'node:path';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { chmod, lstat, readFile, readdir, realpath, rename, stat, unlink, writeFile, mkdir } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -16,9 +16,11 @@ import {
   PROJECTS_REL,
   PROJECT_STATUSES,
   TASK_STATUSES,
+  EXPERIMENT_STATUSES,
   SLUG,
   PROJECT_ID,
   TASK_ID,
+  TASK_REF,
   parseBacklog,
   parseTasks,
   projectDocument,
@@ -76,7 +78,7 @@ function mcpError(code, message) {
 function textResult(value) {
   return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
-function asText(error) {
+function asText(error, onUnexpected) {
   if (error?.code === 'E_SECRET_DETECTED')
     return 'E_SECRET_DETECTED: write refused because secret-like content was detected.';
   if (error?.code === 'E_PATH_ESCAPE' && error.message === 'Path is outside planning/.')
@@ -92,9 +94,11 @@ function asText(error) {
         error.message === 'planning/backlog.md is missing.'))
   )
     return `${error.code}: ${error.message}`;
+  if (error?.code === 'E_SHA_REQUIRED')
+    return 'E_SHA_REQUIRED: Read the page first and pass its sha256 as expectedSha256.';
   if (error?.code === 'E_STALE_SERVER') return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session';
   if (typeof error?.code === 'string' && /^E_[A-Z_]+$/.test(error.code)) return `${error.code}: operation refused.`;
-  return 'E_MCP_OPERATION: operation failed.';
+  return core.failureText(onUnexpected ? onUnexpected(error) : null);
 }
 function serializePage(page) {
   const fm = Object.entries(page.frontmatter ?? {})
@@ -102,14 +106,42 @@ function serializePage(page) {
     .join('\n');
   return `---\n${fm}\n---\n${page.body ?? ''}\n`;
 }
-const FRONTMATTER = /^\uFEFF?---\s*\r?\n([\s\S]*?)\r?\n---\s*(?:\r?\n|$)/;
-function pageBody(text) {
-  const match = text.match(FRONTMATTER);
-  return match ? text.slice(match[0].length) : text;
+const toLf = (text) => text.replace(/\r\n?/gu, '\n');
+const usesCrlf = (text) => text.includes('\r\n') && !/(^|[^\r])\n/u.test(text) && !/\r(?!\n)/u.test(text);
+function sectionSpans(body) {
+  const spans = [];
+  let offset = 0;
+  let fence = null;
+  for (const [index, rawLine] of body.split('\n').entries()) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    const bom = index === 0 && line.startsWith('\uFEFF') ? 1 : 0;
+    const content = line.slice(bom);
+    const marker = content.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (marker) {
+      if (!fence) fence = { char: marker[1][0], length: marker[1].length };
+      else if (marker[1][0] === fence.char && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+    } else if (!fence && /^#{1,3}[\t ]+.+$/.test(content)) {
+      spans.push(offset + bom);
+    }
+    offset += rawLine.length + 1;
+  }
+  return spans;
+}
+function replaceSection(body, anchor, content) {
+  const sections = core.pageSections(body);
+  const index = sections.findIndex((item) => item.anchor === anchor);
+  if (index < 0) throw mcpError('E_INVALID_INPUT', 'Unknown anchor.');
+  const spans = sectionSpans(body);
+  if (spans.length !== sections.length)
+    throw mcpError('E_MCP_OPERATION', 'Section spans and page sections are out of sync.');
+  const start = spans[index];
+  const next = spans[index + 1] ?? body.length;
+  const end = start + body.slice(start, next).replace(/\s+$/u, '').length;
+  return `${body.slice(0, start)}${toLf(content).replace(/\s+$/u, '')}${body.slice(end)}`;
 }
 const INDEX_CATEGORY_LINE = /^##\s+(.+)$/;
 const FENCE_OPEN = /^(`{3,}|~{3,})/;
-const PATCH_KEYS = new Set(['frontmatter', 'body', 'append']);
+const PATCH_KEYS = new Set(['frontmatter', 'body', 'append', 'section', 'content']);
 
 const PROVENANCE_KEYS = ['generated', 'status', 'sources', 'verified', 'stale_after'];
 function provenanceOf(frontmatter) {
@@ -348,6 +380,16 @@ function validatePatch(patch) {
     throw mcpError('E_INVALID_INPUT', 'patch.body must be a string.');
   if ('append' in patch && typeof patch.append !== 'string')
     throw mcpError('E_INVALID_INPUT', 'patch.append must be a string.');
+  if ('section' in patch && typeof patch.section !== 'string')
+    throw mcpError('E_INVALID_INPUT', 'patch.section must be a string.');
+  if ('content' in patch && typeof patch.content !== 'string')
+    throw mcpError('E_INVALID_INPUT', 'patch.content must be a string.');
+  const hasSection = 'section' in patch;
+  const hasContent = 'content' in patch;
+  if (hasSection !== hasContent)
+    throw mcpError('E_INVALID_INPUT', 'patch.section and patch.content are required together.');
+  if (hasSection && ('body' in patch || 'append' in patch))
+    throw mcpError('E_INVALID_INPUT', 'patch.section cannot be combined with body or append.');
 }
 async function readOptionalIndex(target) {
   try {
@@ -360,7 +402,7 @@ async function readOptionalIndex(target) {
 }
 
 /** @param {{config:object,paths:object,env:object}} options @returns {import('@modelcontextprotocol/sdk/server/mcp.js').McpServer} */
-/** @param {{config:any,paths:any,env:any,fetchImpl?:Function,dryRun?:boolean,staleGuard?:() => boolean}} options */
+/** @param {{config:any,paths:any,env:any,fetchImpl?:Function,surface?:string,dryRun?:boolean,staleGuard?:() => boolean}} options */
 export function createServer(options) {
   if (!options || !options.config || !options.paths || !options.env)
     throw mcpError('E_MCP_OPTIONS', 'config, paths and env are required.');
@@ -506,6 +548,51 @@ export function createServer(options) {
     }
     return { normalized, target: checked };
   };
+  const LINK_FRAGMENT = /(\]\(\s*[^)\s]*?\.md)[?#][^)]*(\))/gu;
+  const wikiFileExists = async (rel, raw) => {
+    if ([rel, raw].some((value) => value.includes('\\') || value.includes('\0'))) return false;
+    if ([rel, raw].some((value) => posix.isAbsolute(value) || win32.isAbsolute(value))) return false;
+    let root;
+    try {
+      root = await realpath(wikiDir);
+    } catch {
+      return false;
+    }
+    const resolved = resolve(root, rel);
+    const inside = relative(root, resolved);
+    if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return false;
+    const parts = inside.split(sep);
+    let current = root;
+    for (const [index, part] of parts.entries()) {
+      current = join(current, part);
+      let info;
+      try {
+        info = await lstat(current);
+      } catch {
+        return false;
+      }
+      if (info.isSymbolicLink()) return false;
+      if (index === parts.length - 1) return info.isFile();
+      if (!info.isDirectory()) return false;
+    }
+    return false;
+  };
+  const linkFindingsFor = async (rel, body, created = []) => {
+    const createdTargets = new Set(created);
+    const seen = new Set();
+    const findings = [];
+    const content = String(body ?? '').replace(LINK_FRAGMENT, '$1$2');
+    for (const { target: raw } of wiki.getPageLinksDetailed(content)) {
+      if (raw.startsWith('//') || /^[a-z][a-z0-9+.-]*:/iu.test(raw)) continue;
+      const target = posix.normalize(posix.join(posix.dirname(rel), raw));
+      if (seen.has(target)) continue;
+      seen.add(target);
+      if (target === rel || createdTargets.has(target)) continue;
+      if (await wikiFileExists(target, raw)) continue;
+      findings.push({ target, severity: 'error', rule: 'broken-link' });
+    }
+    return findings;
+  };
   const contentFilter = core.secretFilterEnabled(config);
   const checkWrite = (rel, content) => {
     if (
@@ -513,6 +600,14 @@ export function createServer(options) {
       (contentFilter && core.scanText(content).length)
     )
       throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
+  };
+  const parseLogNote = (logNote) => {
+    if (logNote === undefined) return undefined;
+    if (!core.validLogNote(logNote))
+      throw mcpError('E_INVALID_INPUT', 'logNote must be one line of 1 to 300 characters.');
+    const note = logNote.trim();
+    checkWrite('wiki/log.md', note);
+    return note;
   };
   const writeLocked = async (work) => {
     try {
@@ -556,8 +651,25 @@ export function createServer(options) {
       throw error;
     }
   };
-  const writePageAtomic = (target, page) => replaceFile(target, (temp) => wiki.writePage(temp, page));
+  const writePageAtomic = (target, page, { crlf = false } = {}) =>
+    replaceFile(target, async (temp) => {
+      await wiki.writePage(temp, page);
+      if (!crlf) return;
+      const text = await readFile(temp, 'utf8');
+      await writeFile(temp, text.replace(/\r?\n/gu, '\r\n'), 'utf8');
+    });
   const writeIndexAtomic = (target, text) => replaceFile(target, (temp) => writeFile(temp, text, 'utf8'));
+  const checkRequiredSha = async (target, expected) => {
+    if (expected !== undefined || config.writes?.requireExpectedSha === false) return;
+    const exists = await lstat(target).then(
+      () => true,
+      (error) => {
+        if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return false;
+        throw error;
+      }
+    );
+    if (exists) throw mcpError('E_SHA_REQUIRED', 'Read the page first and pass its sha256 as expectedSha256.');
+  };
   const checkExpectedSha = async (target, expected) => {
     if (expected === undefined) return;
     let current;
@@ -578,10 +690,11 @@ export function createServer(options) {
       throw error;
     }
   };
-  const logEntry = async (action, rel) => {
-    const record = JSON.stringify({ action, path: rel });
+  const logEntry = async (action, rel, note) => {
+    const record = JSON.stringify({ action, path: rel, ...(note === undefined ? {} : { note }) });
     checkWrite('wiki/log.md', record);
-    if (rel.startsWith('wiki/')) return core.appendLog(vaultDir, { action, path: rel });
+    if (rel.startsWith('wiki/'))
+      return core.appendLog(vaultDir, { action, path: rel, ...(note === undefined ? {} : { note }) });
     const target = join(await assertWikiInsideVault(), 'log.md');
     let content = '';
     try {
@@ -612,9 +725,22 @@ export function createServer(options) {
         if (writeTools.has(name) && isStale()) throw mcpError('E_STALE_SERVER', 'Server is older than the install.');
         return textResult(await handler(args));
       } catch (error) {
-        return /** @type {{content:Array<{type:'text',text:string}>,isError:boolean}} */ ({
-          content: [{ type: 'text', text: asText(error) }],
+        /** @type {any} */
+        let cause = null;
+        const text = asText(error, (unexpected) => {
+          cause = core.recordUnexpected(unexpected, {
+            surface: options.surface ?? 'mcp',
+            operation: name,
+            stateDir: rootStateDir ?? stateDir,
+            vault: vaultDir,
+            env,
+          });
+          return cause;
+        });
+        return /** @type {{content:Array<{type:'text',text:string}>,isError:boolean,structuredContent?:object}} */ ({
+          content: [{ type: 'text', text }],
           isError: true,
+          ...(cause ? { structuredContent: { error: { code: core.UNEXPECTED_CODE, cause } } } : {}),
         });
       }
     });
@@ -768,12 +894,15 @@ export function createServer(options) {
       throw error;
     }
   };
-  /** @param {{project?:string,maxChars?:number}} [args] */
+  /** @param {{project?:string,maxChars?:number,task?:string}} [args] */
   const planRead = async (args = {}) => {
-    const { project, maxChars } = args;
+    const { project, maxChars, task } = args;
     if (maxChars !== undefined && (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 200000))
       throw mcpError('E_ARGUMENT', 'maxChars must be an integer between 1 and 200000.');
+    if (task !== undefined && (typeof task !== 'string' || !TASK_REF.test(task)))
+      throw mcpError('E_ARGUMENT', 'task is invalid.');
     if (project === undefined) {
+      if (task !== undefined) throw mcpError('E_ARGUMENT', 'project is required when task is given.');
       const text = await readBacklog(false);
       if (text === null) return { projects: [], warnings: ['planning/backlog.md is missing.'] };
       const projects = parseBacklog(text);
@@ -805,11 +934,27 @@ export function createServer(options) {
       throw error;
     }
     const raw = bytes.toString('utf8');
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (task !== undefined) {
+      const found = parseTasks(raw).find((item) => item.id === task);
+      if (!found) throw mcpError('E_NOT_FOUND', `Task ${task} is not in planning/${row.file}.`);
+      const lines = raw.split('\n');
+      let block;
+      if (found.form === 'heading') {
+        let end = found.line;
+        while (end < lines.length && !/^#{1,4} /u.test(lines[end].replace(/\r$/u, ''))) end++;
+        const blockLines = lines.slice(found.line - 1, end).map((line) => line.replace(/\r$/u, ''));
+        while (blockLines.length && blockLines.at(-1).trim() === '') blockLines.pop();
+        block = blockLines.join('\n');
+      } else block = lines[found.line - 1].replace(/\r$/u, '');
+      const content = core.prefixKeepingPairs(block, maxChars ?? 8000);
+      return { id: row.id, file: row.file, sha256, task: found, content, truncated: content.length < block.length };
+    }
     const content = core.prefixKeepingPairs(raw, maxChars ?? 20000);
     return {
       id: row.id,
       file: row.file,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
+      sha256,
       content,
       truncated: content.length < raw.length,
       tasks: parseTasks(raw),
@@ -817,12 +962,13 @@ export function createServer(options) {
   };
   const planString = (description) => z.string().optional().catch(null).describe(description);
   const planStatusSchema = z
-    .enum(['idea', 'ready', 'in_progress', 'blocked', 'done', 'archived', 'dropped'])
+    .enum([...new Set([...PROJECT_STATUSES, ...TASK_STATUSES, ...EXPERIMENT_STATUSES])])
     .optional()
     .catch(null)
     .describe('Project or task status.');
   const planReadSchema = z.object({
     project: planString('Project id (PRJ-NNN) or slug; omit to list the backlog.'),
+    task: planString('Task id (for example BA-10); return only that task.'),
     maxChars: z
       .number()
       .int()
@@ -940,9 +1086,13 @@ export function createServer(options) {
         return { op: args.op, file: rel, sha256: shaText(content), id };
       }
       const withTask = args.task !== undefined;
-      if (withTask && (typeof args.task !== 'string' || !TASK_ID.test(args.task)))
+      if (withTask && (typeof args.task !== 'string' || !TASK_REF.test(args.task)))
         throw mcpError('E_ARGUMENT', 'task is invalid.');
-      const status = planStatus('status', args.status, withTask ? TASK_STATUSES : PROJECT_STATUSES);
+      const status = planStatus(
+        'status',
+        args.status,
+        withTask ? [...TASK_STATUSES, ...EXPERIMENT_STATUSES] : PROJECT_STATUSES
+      );
       const row = await resolveProject(args.project);
       const rel = posix.normalize(`planning/${row.file}`);
       const { target } = await planningTarget(rel);
@@ -1151,7 +1301,7 @@ export function createServer(options) {
       const sha256 = createHash('sha256').update(bytes).digest('hex');
       const shownPath = `wiki/${normalized}`;
       if (wanted !== undefined) {
-        const section = core.pageSections(pageBody(raw)).find((item) => item.anchor === wanted);
+        const section = core.pageSections(core.parseFrontmatter(raw).body).find((item) => item.anchor === wanted);
         if (!section) throw mcpError('E_INVALID_INPUT', 'Unknown anchor.');
         const content = maxChars === undefined ? section.text : core.prefixKeepingPairs(section.text, maxChars);
         return {
@@ -1216,8 +1366,9 @@ export function createServer(options) {
       .optional();
     tool(
       'wiki_write_page',
-      z.object({ path: z.string(), content: z.string(), expectedSha256 }),
-      async ({ path, content, expectedSha256 }) => {
+      z.object({ path: z.string(), content: z.string(), expectedSha256, logNote: z.string().optional() }),
+      async ({ path, content, expectedSha256, logNote }) => {
+        const note = parseLogNote(logNote);
         const { normalized, target } = await safeFile(path, { allowIndex: false });
         checkWrite(`wiki/${normalized}`, content);
         const parsed = core.parseFrontmatter(content);
@@ -1227,25 +1378,62 @@ export function createServer(options) {
         const warnings = [...naming, ...(misplaced ? [PLANNING_WARNING] : [])];
         if ((await existingFrontmatter(target)) === undefined) refuseNaming(config, naming);
         const work = async () => {
+          await checkRequiredSha(target, expectedSha256);
           await checkExpectedSha(target, expectedSha256);
           const existing = await existingFrontmatter(target);
-          if (options.dryRun !== true) {
-            await writePageAtomic(target, {
-              frontmatter: withReplacementProvenance(parsed.data, existing),
-              body: parsed.body,
-            });
-            await logEntry('write-page', `wiki/${normalized}`);
+          const frontmatter = withReplacementProvenance(parsed.data, existing);
+          const created = existing === undefined;
+          let indexTarget;
+          let indexOutput;
+          if (created && indexablePath(normalized)) {
+            const entry = {
+              path: normalized,
+              title: typeof frontmatter.title === 'string' ? frontmatter.title : normalized,
+              frontmatter,
+              tags: Array.isArray(frontmatter.tags) ? frontmatter.tags : [],
+            };
+            indexTarget = (await safeFile('index.md')).target;
+            const index = await readOptionalIndex(indexTarget);
+            if (index === null) indexOutput = freshIndex([entry]);
+            else {
+              const merged = mergeIndex(index, [entry], { prune: false });
+              if (merged.added) indexOutput = merged.output;
+            }
+            if (indexOutput !== undefined) checkWrite('wiki/index.md', indexOutput);
           }
+          const indexed = indexOutput !== undefined && options.dryRun !== true;
+          if (options.dryRun !== true) {
+            await writePageAtomic(target, { frontmatter, body: parsed.body });
+            await logEntry('write-page', `wiki/${normalized}`, note);
+            if (indexOutput !== undefined) {
+              await writeIndexAtomic(indexTarget, indexOutput);
+              await logEntry('update-index', 'wiki/index.md');
+            }
+          }
+          const okfFindings = core.checkPage({
+            path: `wiki/${normalized}`,
+            data: frontmatter,
+            body: parsed.body,
+            errors: parsed.errors,
+          });
+          const linkFindings = await linkFindingsFor(normalized, parsed.body, [
+            normalized,
+            ...(indexOutput === undefined ? [] : ['index.md']),
+          ]);
           const sha256 = expectedSha256 === undefined || options.dryRun === true ? undefined : await fileSha(target);
-          return { created: existing === undefined, sha256 };
+          return { created, sha256, indexed, okfFindings, linkFindings };
         };
         if (options.dryRun === true) await dryRunWikiCheck();
-        const { created, sha256 } = options.dryRun === true ? await work() : await writeLocked(work);
+        const { created, sha256, indexed, okfFindings, linkFindings } =
+          options.dryRun === true ? await work() : await writeLocked(work);
         if (options.dryRun !== true) await afterWrite();
         return {
           path: `wiki/${normalized}`,
           written: true,
           created,
+          ...(indexed ? { indexed: true } : {}),
+          okfFindings,
+          linkFindings,
           ...(options.dryRun === true ? { dryRun: true } : {}),
           ...(sha256 === undefined ? {} : { sha256 }),
           ...(warnings.length ? { warnings } : {}),
@@ -1254,49 +1442,98 @@ export function createServer(options) {
     );
     tool(
       'wiki_update_page',
-      z.object({ path: z.string(), content: z.string().optional(), patch: z.unknown().optional(), expectedSha256 }),
-      async ({ path, content, patch, expectedSha256 }) => {
+      z.object({
+        path: z.string(),
+        content: z.string().optional(),
+        patch: z.unknown().optional(),
+        expectedSha256,
+        logNote: z.string().optional(),
+      }),
+      async ({ path, content, patch, expectedSha256, logNote }) => {
+        const note = parseLogNote(logNote);
         const { normalized, target } = await safeFile(path, { allowIndex: false });
         const work = async () => {
+          await checkRequiredSha(target, expectedSha256);
           await checkExpectedSha(target, expectedSha256);
           const old = await wiki.readPage(target);
           let next;
+          let crlf = false;
+          let parseErrors = [];
           if (patch !== undefined) validatePatch(patch);
+          if (
+            content !== undefined &&
+            patch !== null &&
+            typeof patch === 'object' &&
+            !Array.isArray(patch) &&
+            'section' in patch
+          )
+            throw mcpError('E_INVALID_INPUT', 'content cannot be combined with patch.section.');
           if (content !== undefined) {
             const parsed = core.parseFrontmatter(content);
             if (parsed.errors.length) throw mcpError('E_INVALID_INPUT', 'Page frontmatter is invalid.');
+            parseErrors = parsed.errors;
             const existing = await existingFrontmatter(target);
-            next = { frontmatter: withReplacementProvenance(parsed.data, existing), body: parsed.body };
-          } else if (patch) {
-            const base = typeof patch.body === 'string' ? patch.body : old.body;
+            crlf = usesCrlf(content);
             next = {
-              frontmatter: {
-                ...old.frontmatter,
-                ...(patch.frontmatter && typeof patch.frontmatter === 'object' ? patch.frontmatter : {}),
-              },
-              body: base + (typeof patch.append === 'string' ? patch.append : ''),
+              frontmatter: withReplacementProvenance(parsed.data, existing),
+              body: toLf(parsed.body),
             };
+          } else if (patch) {
+            if ('section' in patch) {
+              const raw = await readFile(target, 'utf8');
+              crlf = usesCrlf(raw);
+              next = {
+                frontmatter: withReplacementProvenance(
+                  {
+                    ...old.frontmatter,
+                    ...(patch.frontmatter && typeof patch.frontmatter === 'object' ? patch.frontmatter : {}),
+                  },
+                  old.frontmatter
+                ),
+                body: replaceSection(toLf(core.parseFrontmatter(raw).body), patch.section, patch.content),
+              };
+            } else {
+              const base = typeof patch.body === 'string' ? patch.body : old.body;
+              next = {
+                frontmatter: {
+                  ...old.frontmatter,
+                  ...(patch.frontmatter && typeof patch.frontmatter === 'object' ? patch.frontmatter : {}),
+                },
+                body: base + (typeof patch.append === 'string' ? patch.append : ''),
+              };
+            }
           } else throw mcpError('E_INVALID_INPUT', 'content or patch is required.');
           const output = serializePage(next);
           checkWrite(`wiki/${normalized}`, output);
           if (options.dryRun !== true) {
-            await writePageAtomic(target, next);
-            await logEntry('update-page', `wiki/${normalized}`);
+            await writePageAtomic(target, next, { crlf });
+            await logEntry('update-page', `wiki/${normalized}`, note);
           }
-          return expectedSha256 === undefined || options.dryRun === true ? undefined : fileSha(target);
+          return {
+            sha256: expectedSha256 === undefined || options.dryRun === true ? undefined : await fileSha(target),
+            okfFindings: core.checkPage({
+              path: `wiki/${normalized}`,
+              data: next.frontmatter,
+              body: next.body,
+              errors: parseErrors,
+            }),
+            linkFindings: await linkFindingsFor(normalized, next.body),
+          };
         };
         if (options.dryRun === true) await dryRunWikiCheck();
-        const sha256 = options.dryRun === true ? await work() : await writeLocked(work);
+        const { sha256, okfFindings, linkFindings } = options.dryRun === true ? await work() : await writeLocked(work);
         if (options.dryRun !== true) await afterWrite();
         return {
           path: `wiki/${normalized}`,
           updated: true,
+          okfFindings,
+          linkFindings,
           ...(sha256 === undefined ? {} : { sha256 }),
           ...(options.dryRun === true ? { dryRun: true } : {}),
         };
       }
     );
-    const create = (name, content, type) => async () => {
+    const create = (name, content, type, note) => async () => {
       const folder = TYPE_FOLDERS[type];
       const slug = pageSlug(name);
       if (!slug) throw mcpError('E_INVALID_INPUT', 'The page name needs at least one ASCII letter or digit.');
@@ -1347,16 +1584,21 @@ export function createServer(options) {
         if (options.dryRun !== true) {
           await writePageAtomic(target, { frontmatter, body });
           await writeIndexAtomic(indexTarget, indexOutput);
-          await logEntry(`create-${type}`, `wiki/${rel}`);
+          await logEntry(`create-${type}`, `wiki/${rel}`, note);
         }
+        return {
+          okfFindings: core.checkPage({ path: `wiki/${rel}`, data: frontmatter, body, errors: parsed.errors }),
+          linkFindings: await linkFindingsFor(rel, body, [rel, 'index.md']),
+        };
       };
       if (options.dryRun === true) await dryRunWikiCheck();
-      if (options.dryRun === true) await work();
-      else await writeLocked(work);
+      const { okfFindings, linkFindings } = await (options.dryRun === true ? work() : writeLocked(work));
       if (options.dryRun !== true) await afterWrite();
       return {
         path: `wiki/${rel}`,
         created: true,
+        okfFindings,
+        linkFindings,
         ...(warnings.length ? { warnings } : {}),
         ...(options.dryRun === true ? { dryRun: true } : {}),
       };
@@ -1367,8 +1609,9 @@ export function createServer(options) {
         type: z.enum(/** @type {[string, ...string[]]} */ (core.PAGE_TYPES)),
         name: z.string().min(1),
         content: z.string().optional(),
+        logNote: z.string().optional(),
       }),
-      ({ type, name, content = '' }) => create(name, content, type)()
+      ({ type, name, content = '', logNote }) => create(name, content, type, parseLogNote(logNote))()
     );
     tool('wiki_add_crosslinks', z.object({ path: z.string() }), async ({ path }) => {
       const { normalized, target } = await safeFile(path, { allowIndex: false });

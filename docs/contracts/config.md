@@ -34,7 +34,7 @@ export function vaultId(absPath);
 
 ## Input
 
-The v1 config shape is `{schemaVersion:1,profile,vault:{path},modules:string[],agents:string[],scope:'global'|'vault',retrieval:{budgetChars,abstainThreshold},hooks:{mode:'normal'|'economic'|'manual',deadlineMs},safety:{secretFilter:boolean,extraDenyGlobs:string[]},okf:{level:'warn'|'strict'},sync:{transport:string|null,options:object},telemetry:false,readOnly:boolean,node:{path:string}}`. Path resolution uses injected `env.HOME` and `env.XDG_*`; it never calls `os.homedir()`.
+The v1 config shape is `{schemaVersion:1,profile,vault:{path},modules:string[],agents:string[],scope:'global'|'vault',retrieval:{budgetChars,abstainThreshold},hooks:{mode:'normal'|'economic'|'manual',deadlineMs},safety:{secretFilter:boolean,extraDenyGlobs:string[]},okf:{level:'warn'|'strict'},sync:{transport:string|null,options:object},writes?:{requireExpectedSha:boolean} (default true),keepReleases?:0|integer>=2 (default 2),telemetry:false,readOnly:boolean,node:{path:string}}`. Path resolution uses injected `env.HOME` and `env.XDG_*`; it never calls `os.homedir()`.
 
 Path mapping: macOS uses `~/Library/Application Support/BrainAtlas/{releases/<v>/,current,bin/brainatlas,config.json,state/<vault-id>/,install-manifest.json}`. Linux uses `${XDG_DATA_HOME:-~/.local/share}/brainatlas`, `${XDG_CONFIG_HOME:-~/.config}/brainatlas/config.json`, and `${XDG_STATE_HOME:-~/.local/state}/brainatlas/<vault-id>/`. `vault-id` is the first 16 hex characters of SHA-256 over the vault's absolute path.
 
@@ -68,6 +68,10 @@ All listed functions are exported by `packages/core/src/config/index.mjs` and `p
 ## Optional key writes
 
 `setConfigValue` accepts a dotted key when every segment resolves through `CONFIG_SCHEMA.properties`. A missing parent that the schema defines as an object is created, the value is set, and the whole configuration is validated afterwards. A segment that the schema does not define at that level fails with `E_CONFIG_KEY` without changing anything; `sync.options.*` stays free-form: a key directly below `sync.options` is accepted without a schema lookup, its deeper parents must already exist as before, and such a key can also be removed. `unsetConfigValue` removes only a known key that is not listed in its parent's `required`: required or unknown keys fail with `E_CONFIG_KEY`, an absent optional key is an idempotent no-op, and profile-locked keys (`telemetry`, `safety.secretFilter`) fail with `E_LOCKED_KEY`. A free-form `sync.options.*` key is removed when present and is a no-op when absent. Key segments named `__proto__`, `constructor` or `prototype` are refused with `E_CONFIG_KEY`. Both functions return a new configuration and never write; the CLI saves through the same tracked path as any other configuration change.
+
+## Optional write safety (BA-131)
+
+Version 1 accepts an optional `writes` object with `requireExpectedSha` (boolean, default `true`). While it is `true` or absent, an overwrite of an existing Wiki page without `expectedSha256` is refused with `E_SHA_REQUIRED`; creating a page needs no SHA. The key is absent from `defaultConfig`, so a configuration that does not set it keeps the default in memory. Set `writes.requireExpectedSha false` with `brainatlas config set writes.requireExpectedSha false` to restore the pre-BA-131 behaviour; `writes` rejects unknown keys.
 
 ## Optional semantic configuration
 

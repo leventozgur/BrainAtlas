@@ -118,7 +118,14 @@ test('stdio MCP exposes and exercises every tool with scoped writes', async (t) 
     path: 'entities/mcp-new.md',
     content: '---\ntype: entity\ntitle: MCP new\n---\nNew evidence.',
   });
-  await invoke(client, 'wiki_update_page', { path: 'entities/mcp-new.md', patch: { append: '\nUpdated.' } });
+  const newSha = payload(
+    await client.callTool({ name: 'wiki_read_page', arguments: { path: 'entities/mcp-new.md' } })
+  ).sha256;
+  await invoke(client, 'wiki_update_page', {
+    path: 'entities/mcp-new.md',
+    patch: { append: '\nUpdated.' },
+    expectedSha256: newSha,
+  });
   await invoke(client, 'wiki_create', { type: 'entity', name: 'MCP entity', content: 'Entity evidence.' });
   await invoke(client, 'wiki_create', { type: 'concept', name: 'MCP concept', content: 'Concept evidence.' });
   await invoke(client, 'wiki_write_page', {

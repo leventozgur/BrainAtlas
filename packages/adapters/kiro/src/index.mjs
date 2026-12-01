@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
-import { writeFile, unlink, mkdir, access, lstat } from 'node:fs/promises';
+import { unlink, access, lstat } from 'node:fs/promises';
 import { join, resolve, dirname, isAbsolute, sep } from 'node:path';
 import { atomicWriteFile, detectEvidence, resolvePaths, adapterKit } from '@brainatlas/core';
 
@@ -16,7 +16,7 @@ const {
   saveOriginal,
   clearOriginal,
   originalPath,
-  backupName,
+  writeBackup,
   hasParentSegment,
 } = adapterKit;
 
@@ -260,11 +260,7 @@ export async function apply(planResult, ctx) {
   }
   for (const change of planResult.changes) {
     if (change.before !== null) {
-      await mkdir(dirname(change.file), { recursive: true });
-      await writeFile(backupName(change.file, ctx.now, { style: 'colon', useNowValue: false }), change.before, {
-        flag: 'wx',
-        mode: 0o600,
-      });
+      await writeBackup(ctx, id, change.file, change.before, { style: 'colon', useNowValue: false });
       if (change.ownership === 'json-key' && change.kind === 'modify')
         await saveOriginal(
           recordPath(ctx, change.file),

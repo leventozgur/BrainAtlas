@@ -34,7 +34,7 @@ Adapters live at `packages/adapters/<adapter>/src/index.mjs`. Markdown ownership
 
 ## Output and errors
 
-`plan` describes exact before/after bytes. `apply` writes atomically and creates `.bak.<UTC>` backup. Errors include `E_CONFIG_PARSE`, `E_MANAGED_BLOCK_EDITED`, and `E_BOM`.
+`plan` describes exact before/after bytes. `apply` writes atomically and backs up an existing file to `<dataDir>/install-backups/<adapter id>/<path relative to HOME>.<UTC stamp>` (`0700` directories, `0600` files; older releases wrote `<file>.bak.<UTC stamp>` next to the file). Errors include `E_CONFIG_PARSE`, `E_MANAGED_BLOCK_EDITED`, and `E_BOM`.
 
 ## Example
 

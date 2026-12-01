@@ -106,6 +106,15 @@ export async function listPages(vaultDir) {
   return result.sort();
 }
 
+// eslint-disable-next-line no-control-regex -- log notes reject C0/C1 control characters on purpose so a record stays on one line
+const LOG_NOTE_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+
+export function validLogNote(note) {
+  if (typeof note !== 'string') return false;
+  const text = note.trim();
+  return text.length >= 1 && text.length <= 300 && !LOG_NOTE_CONTROL.test(text);
+}
+
 export async function appendLog(vaultDir, entry, options = {}) {
   const base = await realpath(resolve(vaultDir));
   const rel = 'wiki/log.md';
@@ -123,6 +132,7 @@ export async function appendLog(vaultDir, entry, options = {}) {
     entry.path.length <= 240
   )
     safeEntry.path = entry.path;
+  if (validLogNote(entry?.note)) safeEntry.note = entry.note.trim();
   let content = '';
   try {
     content = await readFile(file, 'utf8');

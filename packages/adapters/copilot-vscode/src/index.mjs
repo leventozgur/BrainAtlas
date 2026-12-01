@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
-import { writeFile, unlink } from 'node:fs/promises';
+import { unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, resolve, isAbsolute, sep } from 'node:path';
 import { atomicWriteFile, BrainAtlasError, detectEvidence, resolvePaths, adapterKit } from '@brainatlas/core';
@@ -15,7 +15,7 @@ const {
   saveOriginal,
   clearOriginal: removeOriginal,
   originalPath,
-  backupName,
+  writeBackup,
   managedBlock,
   hasParentSegment,
   readOwnedSync,
@@ -254,19 +254,8 @@ export async function apply(planResult, ctx) {
   const replacesOwned = (item) =>
     item.before !== null && item.ownership === 'whole-file' && isOwnedFile(ctx, item.file, item.before);
   for (const item of changes) {
-    if (
-      item.before !== null &&
-      !replacesOwned(item) &&
-      existsSync(backupName(item.file, ctx.now, { style: 'colon', useNowValue: false }))
-    )
-      throw error('E_BACKUP_EXISTS', 'A configuration backup already exists.');
-  }
-  for (const item of changes) {
     if (item.before !== null && !replacesOwned(item))
-      await writeFile(backupName(item.file, ctx.now, { style: 'colon', useNowValue: false }), item.before, {
-        flag: 'wx',
-        mode: 0o600,
-      });
+      await writeBackup(ctx, id, item.file, item.before, { style: 'colon', useNowValue: false });
     await persistOriginal(ctx, item.file, item.before, item.after);
     await atomicWriteFile(item.file, item.after, { mode: 0o600, preserveMode: true });
     if (item.ownership === 'whole-file') await recordOwned(stateRoot(ctx), id, item.file, item.after);
@@ -351,15 +340,8 @@ export async function remove(ctx) {
     }
     if (after !== before) actions.push({ entry, before, after, clear: true });
   }
-  for (const { entry } of actions) {
-    if (existsSync(backupName(entry.file, ctx.now, { style: 'colon', useNowValue: false })))
-      throw error('E_BACKUP_EXISTS', 'A configuration backup already exists.');
-  }
   for (const { entry, before, after, clear } of actions) {
-    await writeFile(backupName(entry.file, ctx.now, { style: 'colon', useNowValue: false }), before, {
-      flag: 'wx',
-      mode: 0o600,
-    });
+    await writeBackup(ctx, id, entry.file, before, { style: 'colon', useNowValue: false });
     if (after === null) await unlink(entry.file);
     else await atomicWriteFile(entry.file, after, { mode: 0o600, preserveMode: true });
     if (clear) await clearOriginal(copy, entry.file);

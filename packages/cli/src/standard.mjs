@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
-import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import {
+  adapterKit,
   appendLog,
   atomicWriteFile,
+  causeText,
+  isUnexpectedError,
+  recordUnexpected,
   ensurePrivateDir,
   looseMode,
   tightenPath,
@@ -37,7 +41,7 @@ const DIRECTORIES = [
   'planning/projects',
 ];
 const BACKLOG = 'planning/backlog.md';
-const KEEP_BACKUPS = 3;
+const KEEP_BACKUPS = adapterKit.BACKUP_KEEP;
 const MAX_LOOSE_LISTED = 50;
 const octal = (mode) => `0${(mode & 0o777).toString(8)}`;
 const modeLabel = (kind) => (kind === 'dir' ? '0700' : '0600');
@@ -138,9 +142,93 @@ async function canonical(file) {
 function unwrap(result) {
   if (result.isError) {
     const match = /^(E_[A-Z0-9_]+):/u.exec(result.text);
-    throw error(match ? match[1] : 'E_PLAN_TOOL', 'A vault tool refused the change.');
+    const refused = error(match ? match[1] : 'E_PLAN_TOOL', 'A vault tool refused the change.');
+    throw result.cause ? Object.assign(refused, { safeCause: result.cause }) : refused;
   }
   return result.text ? JSON.parse(result.text) : {};
+}
+
+async function listFiles(dir) {
+  let names;
+  try {
+    names = await readdir(dir);
+  } catch (cause) {
+    return { names: [], code: cause?.code === 'ENOENT' ? null : (cause?.code ?? 'error') };
+  }
+  const files = [];
+  for (const name of names) {
+    const path = join(dir, name);
+    let info;
+    try {
+      info = await lstat(path);
+    } catch {
+      continue;
+    }
+    if (info.isFile()) files.push({ path, name, mtime: info.mtimeMs });
+  }
+  return { names: files, code: null };
+}
+
+const newestFirst = (backups) =>
+  backups.sort((left, right) => right.mtime - left.mtime || right.name.localeCompare(left.name));
+
+async function treeBackups(root, homes) {
+  const groups = new Map();
+  const visit = async (dir) => {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await visit(path);
+        continue;
+      }
+      const match = entry.isFile() ? adapterKit.TREE_BACKUP.exec(entry.name) : null;
+      if (!match || dir === root) continue;
+      let info;
+      try {
+        info = await lstat(path);
+      } catch {
+        continue;
+      }
+      const key = join(dir, match[1]);
+      if (!groups.has(key)) groups.set(key, { label: displayPath(homes, key), kind: 'tree', backups: [] });
+      groups.get(key).backups.push({ path, mtime: info.mtimeMs, name: entry.name, display: displayPath(homes, path) });
+    }
+  };
+  let info;
+  try {
+    info = await lstat(root);
+  } catch {
+    return [];
+  }
+  if (info.isSymbolicLink() || !info.isDirectory()) return [];
+  await visit(root);
+  return [...groups.values()].map((group) => ({ ...group, backups: newestFirst(group.backups) }));
+}
+
+async function vaultBackups(vault, homes) {
+  const root = join(vault, '.brainatlas', 'backups');
+  const groups = new Map();
+  const { names: stamps } = await readdir(root, { withFileTypes: true })
+    .then((entries) => ({ names: entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name) }))
+    .catch(() => ({ names: [] }));
+  for (const stamp of stamps) {
+    if (!new RegExp(`^${adapterKit.STAMP_SOURCE}$`).test(stamp)) continue;
+    const { names } = await listFiles(join(root, stamp));
+    for (const file of names) {
+      if (!groups.has(file.name))
+        groups.set(file.name, { label: displayPath(homes, join(root, file.name)), kind: 'vault', backups: [] });
+      groups
+        .get(file.name)
+        .backups.push({ ...file, name: `${stamp}/${file.name}`, display: displayPath(homes, file.path) });
+    }
+  }
+  return [...groups.values()].map((group) => ({ ...group, backups: newestFirst(group.backups) }));
 }
 
 async function adapterBackups(paths, env, cfg, warnings) {
@@ -154,33 +242,24 @@ async function adapterBackups(paths, env, cfg, warnings) {
     return [];
   }
   const claude = env.HOME && (cfg.agents ?? []).includes('claude-code') ? [join(env.HOME, '.claude.json')] : [];
-  const files = [...new Set(await Promise.all([...managed, ...claude].map(canonical)))];
+  const vaultFiles = cfg.vault?.path ? ['AGENTS.md', 'CLAUDE.md'].map((name) => join(cfg.vault.path, name)) : [];
+  const own = [paths.configFile, ...vaultFiles].filter((file) => typeof file === 'string');
+  const files = [...new Set(await Promise.all([...managed, ...claude, ...own].map(canonical)))];
   const homes = env.HOME ? [...new Set([env.HOME, await canonical(join(env.HOME, 'x')).then(dirname)])] : [];
   const groups = [];
   for (const file of files) {
     const prefix = `${basename(file)}.bak.`;
-    let names;
-    try {
-      names = (await readdir(dirname(file))).filter((name) => name.startsWith(prefix));
-    } catch (cause) {
-      if (cause?.code !== 'ENOENT')
-        warnings.push(`${displayPath(homes, file)}: backups could not be listed (${cause?.code ?? 'error'}).`);
-      continue;
-    }
-    const backups = [];
-    for (const name of names) {
-      const path = join(dirname(file), name);
-      let info;
-      try {
-        info = await lstat(path);
-      } catch {
-        continue;
-      }
-      if (info.isFile()) backups.push({ path, mtime: info.mtimeMs, name });
-    }
-    backups.sort((left, right) => right.mtime - left.mtime || right.name.localeCompare(left.name));
-    if (backups.length) groups.push({ label: displayPath(homes, file), backups });
+    const { names, code } = await listFiles(dirname(file));
+    if (code) warnings.push(`${displayPath(homes, file)}: backups could not be listed (${code}).`);
+    const backups = names
+      .filter((item) => item.name.startsWith(prefix) && adapterKit.LEGACY_BACKUP.test(item.name))
+      .map((item) => ({ ...item, display: displayPath(homes, item.path) }));
+    newestFirst(backups);
+    if (backups.length) groups.push({ label: displayPath(homes, file), kind: 'sibling', backups });
   }
+  groups.push(...(await treeBackups(join(paths.dataDir, adapterKit.BACKUP_DIR), homes)));
+  if (cfg.vault?.path)
+    groups.push(...(await vaultBackups(await canonical(join(cfg.vault.path, 'x')).then(dirname), homes)));
   return groups;
 }
 
@@ -228,7 +307,13 @@ export async function scanLoosePermissions({ cfg, paths, env, warnings = [] }) {
   const found = [];
   await walkPrivate(paths.stateDir, 'state', found);
   await walkPrivate(join(paths.dataDir, 'install-backups'), 'install-backups', found);
-  for (const group of await adapterBackups(paths, env, cfg, warnings))
+  if (cfg.vault?.path) {
+    const homes = env.HOME ? [...new Set([env.HOME, await canonical(join(env.HOME, 'x')).then(dirname)])] : [];
+    const vault = await canonical(join(cfg.vault.path, 'x')).then(dirname);
+    const backups = join(vault, '.brainatlas', 'backups');
+    await walkPrivate(backups, displayPath(homes, backups), found);
+  }
+  for (const group of (await adapterBackups(paths, env, cfg, warnings)).filter((item) => item.kind === 'sibling'))
     for (const backup of group.backups) {
       let stat;
       try {
@@ -237,7 +322,7 @@ export async function scanLoosePermissions({ cfg, paths, env, warnings = [] }) {
         continue;
       }
       const mode = looseMode(stat, 'file');
-      if (mode !== null) found.push({ path: backup.path, rel: `${group.label}/${backup.name}`, kind: 'file', mode });
+      if (mode !== null) found.push({ path: backup.path, rel: backup.display, kind: 'file', mode });
     }
   return found.sort((left, right) => left.rel.localeCompare(right.rel));
 }
@@ -431,7 +516,7 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
   if (loose.length)
     add(
       'permissions',
-      'state, install-backups, adapter backups',
+      'state, install-backups, adapter backups, vault backups',
       `tighten ${loose.length} entries to 0600/0700`,
       async () => {
         for (const entry of await scanLoosePermissions({ cfg, paths, env })) await tightenPath(entry.path, entry.kind);
@@ -448,10 +533,15 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
           async () => {
             if (!prune) return;
             for (const backup of group.backups.slice(KEEP_BACKUPS))
-              if ((await kindOf(backup.path)) === 'file') await rm(backup.path);
+              if ((await kindOf(backup.path)) === 'file') {
+                await rm(backup.path);
+                if (group.kind !== 'sibling') await rmdir(dirname(backup.path)).catch(() => {});
+              }
           },
           true
         );
+      if (count > KEEP_BACKUPS)
+        items.at(-1).step.wouldDelete = group.backups.slice(KEEP_BACKUPS).map((backup) => backup.display);
     }
   return { base, items, warnings, unsafe };
 }
@@ -487,7 +577,7 @@ export async function runStandardMigrate({ env, apply, force, prune }) {
   };
   const warnings = [...plan.warnings];
   const ctx = {
-    call: (name, args) => callToolInProcess(options, name, args),
+    call: (name, args) => callToolInProcess({ ...options, surface: 'migrate' }, name, args),
     warn: (text) => warnings.push(text),
     backup: async (rel) => {
       if (copied.has(rel) || (await kindOf(join(plan.base, rel))) !== 'file') return;
@@ -507,9 +597,21 @@ export async function runStandardMigrate({ env, apply, force, prune }) {
       await item.run(ctx);
       executed.push(item.step);
     } catch (cause) {
+      const known =
+        cause?.safeCause ??
+        (isUnexpectedError(cause)
+          ? recordUnexpected(cause, {
+              surface: 'migrate',
+              operation: item.step.id.split(':')[0],
+              stateDir: paths.stateDir,
+              vault: plan.base,
+              env,
+            })
+          : null);
       failure = {
         step: item.step.id,
         code: cause?.code ?? 'E_STEP_FAILED',
+        ...(known ? { cause: known } : {}),
         ...(cause?.rolledBack === undefined ? {} : { rolledBack: cause.rolledBack }),
       };
       break;
@@ -531,9 +633,15 @@ export async function runStandardMigrate({ env, apply, force, prune }) {
 export function formatStandardMigrate(result) {
   const lines = [`standard migrate (${result.mode})`];
   if (!result.steps.length) lines.push('Nothing to migrate.');
-  for (const step of result.steps) lines.push(`${step.kind}  ${step.path}  ${step.detail}`);
+  for (const step of result.steps) {
+    lines.push(`${step.kind}  ${step.path}  ${step.detail}`);
+    for (const name of step.wouldDelete ?? []) lines.push(`  prune  ${name}`);
+  }
   for (const warning of result.warnings) lines.push(`warning: ${warning}`);
   if (result.backupDir) lines.push(`backups and report: ${result.backupDir}`);
-  if (result.error) lines.push(`error: ${result.error.code} at ${result.error.step}`);
+  if (result.error) {
+    const detail = result.error.cause ? ` (${causeText(result.error.cause)})` : '';
+    lines.push(`error: ${result.error.code} at ${result.error.step}${detail}`);
+  }
   return lines.join('\n');
 }

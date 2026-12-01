@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { OPERATIONS } from '../../packages/core/src/index.mjs';
+import { OPERATIONS, adapterKit } from '../../packages/core/src/index.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -118,12 +118,13 @@ test('BA-89 an unmanaged skill is backed up, confirmed, replaced, and restored o
   assert.equal(planned.needsConfirmation, true);
   assert.ok(
     planned.warnings.includes(
-      'Existing ~/.claude/skills/brainatlas/SKILL.md is not managed by BrainAtlas; it will be backed up to SKILL.md.bak.20261108T101112000Z and replaced.'
+      'Existing ~/.claude/skills/brainatlas/SKILL.md is not managed by BrainAtlas; it will be backed up under install-backups/claude-code/ in the BrainAtlas data directory and replaced.'
     )
   );
   await claudeCode.apply(planned, ctx);
   assert.equal(await read(skillFile), newSkill(shimPath));
-  assert.equal(await read(`${skillFile}.bak.20261108T101112000Z`), 'my own skill\n');
+  assert.equal(await read(adapterKit.backupTarget(ctx, 'claude-code', skillFile)), 'my own skill\n');
+  assert.equal(await read(`${skillFile}.bak.20261108T101112000Z`).catch(() => null), null);
   assert.equal(await read(join(home, '.claude/skills/brainatlas/scripts/keep.sh')), 'keep\n');
 
   await claudeCode.remove(ctx);

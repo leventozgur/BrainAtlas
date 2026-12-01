@@ -149,11 +149,15 @@ test('all write tools: success, invalid operations, log and refreshed retrieval'
     )
   );
   fail(await call(c, 'wiki_write_page', { path: '../escape.md', content: body }), 'E_PATH_ESCAPE');
+  const pageSha = ok(await call(c, 'wiki_read_page', { path: p })).sha256;
   assert.equal(
-    ok(await call(c, 'wiki_update_page', { path: p, patch: { append: '\nUpdated evidence.' } })).updated,
+    ok(
+      await call(c, 'wiki_update_page', { path: p, patch: { append: '\nUpdated evidence.' }, expectedSha256: pageSha })
+    ).updated,
     true
   );
-  fail(await call(c, 'wiki_update_page', { path: p }), 'E_INVALID_INPUT');
+  const afterSha = ok(await call(c, 'wiki_read_page', { path: p })).sha256;
+  fail(await call(c, 'wiki_update_page', { path: p, expectedSha256: afterSha }), 'E_INVALID_INPUT');
   for (const [type, label] of [
     ['entity', 'Acceptance Entity'],
     ['concept', 'Acceptance Concept'],
@@ -199,9 +203,13 @@ test('secrets and escaping paths cannot write or leak into outputs, logs or stat
     outside = join(f.dir, 'outside.md');
   await writeFile(outside, 'untouched');
   const original = await readFile(join(f.vault, 'wiki/entities/sample-01.md'), 'utf8');
+  const sampleSha = ok(await call(c, 'wiki_read_page', { path: 'entities/sample-01.md' })).sha256;
   for (const [name, args] of [
     ['wiki_write_page', { path: 'entities/secret-probe.md', content: `password: ${secret}` }],
-    ['wiki_update_page', { path: 'entities/sample-01.md', patch: { append: `\npassword: ${secret}` } }],
+    [
+      'wiki_update_page',
+      { path: 'entities/sample-01.md', patch: { append: `\npassword: ${secret}` }, expectedSha256: sampleSha },
+    ],
     ['wiki_create', { type: 'entity', name: 'Secret Probe Entity', content: `password: ${secret}` }],
     ['wiki_create', { type: 'concept', name: 'Secret Probe Concept', content: `password: ${secret}` }],
   ]) {

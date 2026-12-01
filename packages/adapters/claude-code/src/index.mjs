@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 import { createHash } from 'node:crypto';
-import { writeFile, unlink, stat, rmdir } from 'node:fs/promises';
+import { unlink, stat, rmdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, isAbsolute, dirname, basename } from 'node:path';
+import { join, isAbsolute, dirname } from 'node:path';
 import {
   OPERATIONS,
   atomicWriteFile,
@@ -20,7 +20,7 @@ const {
   restorable,
   managedBlock,
   putBlock,
-  backupName,
+  writeBackup,
   originalPath,
   saveOriginal: writeOriginal,
   readOriginal,
@@ -143,6 +143,25 @@ function isManagedSkill(ctx, text) {
   return isOwnedText(text, {
     kind: 'claude-code:skill',
     file,
+    recorded: readOwnedSync(pathsOf(ctx).stateDir, id),
+  });
+}
+function blockOf(ctx, text) {
+  try {
+    return isCli(ctx) ? managedBlockCli(text) : managedBlock(text);
+  } catch {
+    return null;
+  }
+}
+function blockOnlyOwned(ctx, change) {
+  if (change.file !== filesOf(ctx).instructions || change.ownership !== 'marked-block') return false;
+  const prior = blockOf(ctx, change.before);
+  const next = blockOf(ctx, change.after);
+  if (!prior || !next) return false;
+  if (outsideManagedBlock(change.before) !== outsideManagedBlock(change.after)) return false;
+  return isOwnedText(prior.block, {
+    kind: 'claude-code:instructions',
+    file: change.file,
     recorded: readOwnedSync(pathsOf(ctx).stateDir, id),
   });
 }
@@ -343,7 +362,7 @@ export function plan(ctx) {
     const skillBefore = current[files.skill];
     if (skillBefore !== null && !isManagedSkill(ctx, skillBefore)) {
       warnings.push(
-        `Existing ${displayPath(ctx, files.skill)} is not managed by BrainAtlas; it will be backed up to ${basename(backupName(files.skill, ctx.now))} and replaced.`
+        `Existing ${displayPath(ctx, files.skill)} is not managed by BrainAtlas; it will be backed up under install-backups/${id}/ in the BrainAtlas data directory and replaced.`
       );
       needsConfirmation = true;
     }
@@ -383,14 +402,18 @@ export async function apply(planResult, ctx) {
   for (const change of planResult.changes) {
     const isSkill = change.file === filesOf(ctx).skill;
     await saveOriginal(ctx, change);
-    if (change.before !== null && !(isSkill && isManagedSkill(ctx, change.before)))
-      await writeFile(backupName(change.file, ctx.now), change.before, { flag: 'wx', mode: 0o600 });
+    if (change.before !== null && !(isSkill && isManagedSkill(ctx, change.before)) && !blockOnlyOwned(ctx, change))
+      await writeBackup(ctx, id, change.file, change.before);
     await atomicWriteFile(change.file, change.after, { mode: 0o600, preserveMode: true });
     const { record } = await stateFile(ctx, change.file);
     const saved = JSON.parse(await readOriginal(record));
     saved.expected = change.after;
     await atomicWriteFile(record, JSON.stringify(saved), { mode: 0o600 });
     if (isSkill) await recordOwned(pathsOf(ctx).stateDir, id, change.file, change.after);
+    else if (change.file === filesOf(ctx).instructions) {
+      const block = blockOf(ctx, change.after);
+      if (block) await recordOwned(pathsOf(ctx).stateDir, id, change.file, block.block);
+    }
   }
 }
 function removeHook(settings, event, ctx) {
@@ -488,7 +511,8 @@ async function removeCli(ctx, files) {
     else if (action.write !== undefined)
       await atomicWriteFile(action.file, action.write, { mode: 0o600, preserveMode: true });
     if (action.removeRecord) await clearOriginal(action.record);
-    if (action.file === files.skill) await forgetOwned(pathsOf(ctx).stateDir, id, action.file);
+    if (action.file === files.skill || action.file === files.instructions)
+      await forgetOwned(pathsOf(ctx).stateDir, id, action.file);
     if (action.prune) await removeIfEmpty(action.prune);
   }
 }

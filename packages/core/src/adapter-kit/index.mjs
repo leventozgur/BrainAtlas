@@ -88,17 +88,6 @@ export async function clearOriginal(record) {
 export function originalPath(stateDir, adapterId, file) {
   return join(stateDir, 'adapters', adapterId, 'originals', `${sha256(file)}.json`);
 }
-export function backupName(file, now, options = {}) {
-  const date = now instanceof Date ? now : options.useNowValue === false ? new Date() : new Date(now || Date.now());
-  const iso = date.toISOString();
-  const stamp =
-    options.style === 'dash'
-      ? iso.replace(/[:.]/g, '-')
-      : options.style === 'colon'
-        ? iso.replaceAll(':', '-')
-        : iso.replaceAll(':', '').replaceAll('-', '').replaceAll('.', '');
-  return `${file}.bak.${stamp}`;
-}
 export function managedBlock(text, options = {}) {
   const malformed = options.malformedMessage || 'Managed instructions block is damaged.';
   const edited = options.editedMessage || 'Managed instructions block was edited.';
@@ -140,3 +129,4 @@ export function hasParentSegment(value, separator) {
   return typeof value === 'string' && value.split(separator || /[\\/]+/).includes('..');
 }
 export * from './owned.mjs';
+export * from './backup.mjs';
