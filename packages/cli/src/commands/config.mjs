@@ -22,6 +22,7 @@ import {
   activate as activateModule,
 } from '@brainatlas/core';
 import { inspectReleaseArchive } from '../archive.mjs';
+import { installAdapter } from './adapters.mjs';
 import { error, exists, readCurrent, currentReleaseDir, releaseSigner, saveTrackedConfig } from './shared.mjs';
 
 function normalizeSafetyPath(input) {
@@ -453,7 +454,33 @@ export async function configCommand({ args, plan, output, paths, env, markRedact
       parsed = raw;
     }
     const updated = setConfigValue(cfg, key, parsed);
-    if (!plan) await saveTrackedConfig(updated, paths, env, { deviceKeys: [key] });
+    const refreshed = [];
+    const refreshFailed = [];
+    if (!plan) {
+      await saveTrackedConfig(updated, paths, env, { deviceKeys: [key] });
+      if (key === 'capture')
+        for (const agent of updated.agents ?? []) {
+          let code = null;
+          try {
+            const preview = await installAdapter({ agent, cfg: updated, paths, env, plan: true });
+            if (preview.warning) code = 'warning';
+            else if (preview.changes?.needsConfirmation === true) code = 'needs-confirmation';
+            else {
+              const result = await installAdapter({ agent, cfg: updated, paths, env });
+              if (result.warning) code = 'warning';
+              else refreshed.push(agent);
+            }
+          } catch (cause) {
+            code = cause?.code ?? 'error';
+          }
+          if (code) {
+            refreshFailed.push({ agent, code });
+            console.error(
+              `capture: ${agent} instructions were not refreshed (${code}); run brainatlas agent refresh ${agent}.`
+            );
+          }
+        }
+    }
     if (flag?.('--device')) {
       const current = await readStandard(cfg.vault.path);
       const standardValue = pathValue(current.standard, key);
@@ -473,7 +500,12 @@ export async function configCommand({ args, plan, output, paths, env, markRedact
       : [];
     if (key === 'safety.secretFilter' && parsed === false) warnings.push(SECRET_FILTER_OFF_WARNING);
     for (const warning of warnings) console.error(warning);
-    output({ action: 'config set', key, ...(warnings.length ? { warnings } : {}) });
+    output({
+      action: 'config set',
+      key,
+      ...(key === 'capture' ? { refreshed, refreshFailed } : {}),
+      ...(warnings.length ? { warnings } : {}),
+    });
     return;
   }
   if (action === 'unset') {

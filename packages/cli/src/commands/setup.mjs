@@ -97,6 +97,9 @@ export async function init({ flag, value, plan, output, paths, env }) {
   const requestedProfile = value('--profile');
   const requestedAgents = value('--agents');
   const requestedChannel = value('--channel');
+  const requestedCapture = value('--capture');
+  if (requestedCapture !== undefined && !['ask', 'auto'].includes(requestedCapture))
+    throw error('E_ARGUMENT', 'Capture mode must be ask or auto.');
   const channelPairs =
     requestedChannel !== undefined && !['mcp', 'cli'].includes(requestedChannel)
       ? parseChannelPairs(requestedChannel)
@@ -104,14 +107,26 @@ export async function init({ flag, value, plan, output, paths, env }) {
   const configExists = await exists(paths.configFile);
   const original = configExists ? await loadConfig({ paths, env }) : null;
   let vault = requestedVault;
-  if (!vault && !original && !flag('--yes')) {
-    if (!process.stdin.isTTY) throw error('E_ARGUMENT', 'Use --vault or --yes for non-interactive initialization.');
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
-    try {
-      vault = await rl.question('Vault path: ');
-    } finally {
-      rl.close();
+  let capture = requestedCapture;
+  /** @type {import('node:readline/promises').Interface | null} */
+  let rl = null;
+  const question = async (text) => {
+    const reader = rl ?? createInterface({ input: process.stdin, output: process.stdout });
+    rl = reader;
+    return reader.question(text);
+  };
+  try {
+    if (!vault && !original && !flag('--yes')) {
+      if (!process.stdin.isTTY) throw error('E_ARGUMENT', 'Use --vault or --yes for non-interactive initialization.');
+      vault = await question('Vault path: ');
     }
+    if (capture === undefined && !flag('--yes') && process.stdin.isTTY) {
+      const current = original?.capture ?? 'ask';
+      const answer = (await question(`Save findings automatically or ask first? (ask/auto) [${current}]: `)).trim();
+      capture = answer === 'auto' || answer === 'ask' ? answer : current;
+    }
+  } finally {
+    rl?.close();
   }
   const cfg = original ? structuredClone(original) : defaultConfig(requestedProfile || 'lite');
   const changes = {};
@@ -127,7 +142,8 @@ export async function init({ flag, value, plan, output, paths, env }) {
           .map((item) => item.trim())
           .filter(Boolean)
       : [];
-    for (const key of ['profile', 'modules', 'vault.path', 'agents']) {
+    cfg.capture = capture || 'ask';
+    for (const key of ['profile', 'modules', 'vault.path', 'agents', 'capture']) {
       const before = null;
       const after = key === 'vault.path' ? cfg.vault.path : key.split('.').reduce((value, part) => value[part], cfg);
       recordChange(key, before, after);
@@ -152,6 +168,10 @@ export async function init({ flag, value, plan, output, paths, env }) {
         .filter(Boolean);
       recordChange('agents', cfg.agents, next);
       cfg.agents = next;
+    }
+    if (capture !== undefined) {
+      recordChange('capture', cfg.capture, capture);
+      cfg.capture = capture;
     }
   }
   if (channelPairs) {

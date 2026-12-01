@@ -46,6 +46,7 @@ export const CONFIG_SCHEMA = {
     schemaVersion: { type: 'integer', enum: [1] },
     profile: { type: 'string', enum: ['lite', 'full', 'custom'] },
     channel: { type: 'string', enum: ['mcp', 'cli'] },
+    capture: { type: 'string', enum: ['ask', 'auto'] },
     channels: {
       type: 'object',
       properties: Object.fromEntries(CHANNEL_AGENTS.map((name) => [name, { type: 'string', enum: ['mcp', 'cli'] }])),

@@ -54,6 +54,8 @@ test('client envelopes, session handoff and unsupported events', async (t) => {
     ).stdout,
     '{}'
   );
+  await mkdir(join(f.vault, 'wiki', 'concepts'), { recursive: true });
+  await writeFile(join(f.vault, 'wiki', 'concepts', 'fixture.md'), '---\ntitle: "Fixture Page"\n---\n');
   assert.equal((await call(f.config, 'claude', 'session-start')).stdout, '{}');
   await writeFile(join(f.state, 'handoff.md'), 'continuity');
   assert.equal(JSON.parse((await call(f.config, 'copilot', 'session-start')).stdout).additionalContext, 'continuity');

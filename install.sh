@@ -5,6 +5,7 @@ set -eu
 archive=
 profile=
 vault=
+capture=
 prefix_home=
 allowed_signers=
 yes=0
@@ -13,7 +14,7 @@ allow_symlinked_root=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --from|--profile|--vault|--prefix-home|--allowed-signers)
+    --from|--profile|--vault|--capture|--prefix-home|--allowed-signers)
       option=$1
       [ "$#" -ge 2 ] || { echo "E_ARGUMENT: missing value for $option." >&2; exit 1; }
       case "$2" in --*) echo "E_ARGUMENT: missing value for $option." >&2; exit 1 ;; esac
@@ -21,6 +22,7 @@ while [ "$#" -gt 0 ]; do
         --from) archive=$2 ;;
         --profile) profile=$2 ;;
         --vault) vault=$2 ;;
+        --capture) capture=$2 ;;
         --prefix-home) prefix_home=$2 ;;
         --allowed-signers) allowed_signers=$2 ;;
       esac
@@ -40,6 +42,7 @@ fi
 [ -n "$archive" ] || { echo "E_ARGUMENT: --from <release.tgz> is required for offline installation." >&2; exit 1; }
 [ -f "$archive" ] || { echo "E_ARCHIVE_READ: release archive is unavailable." >&2; exit 1; }
 if [ -n "$profile" ]; then case "$profile" in lite|full) ;; *) echo "E_ARGUMENT: profile is invalid." >&2; exit 1 ;; esac; fi
+if [ -n "$capture" ]; then case "$capture" in ask|auto) ;; *) echo "E_ARGUMENT: capture mode is invalid." >&2; exit 1 ;; esac; fi
 
 if [ -n "$prefix_home" ]; then
   case "$prefix_home" in /*) ;; *) echo "E_ARGUMENT: prefix HOME must be absolute." >&2; exit 1 ;; esac
@@ -165,13 +168,15 @@ if [ "$root_path_status" = symlinked-root ]; then
 else
   "$node_bin" "$cli" install --finalize --json "$@" >/dev/null
 fi
+capture_opt=
+[ -z "$capture" ] || capture_opt="--capture $capture"
 if [ "$yes" -eq 1 ]; then
-  if [ -n "$vault" ]; then "$node_bin" "$cli" init --yes --profile "$profile" --vault "$vault" --json >/dev/null
-  else "$node_bin" "$cli" init --yes --profile "$profile" --json >/dev/null
+  if [ -n "$vault" ]; then "$node_bin" "$cli" init --yes --profile "$profile" --vault "$vault" $capture_opt --json >/dev/null
+  else "$node_bin" "$cli" init --yes --profile "$profile" $capture_opt --json >/dev/null
   fi
 else
-  if [ -n "$vault" ]; then "$node_bin" "$cli" init --profile "$profile" --vault "$vault"
-  else "$node_bin" "$cli" init --profile "$profile"
+  if [ -n "$vault" ]; then "$node_bin" "$cli" init --profile "$profile" --vault "$vault" $capture_opt
+  else "$node_bin" "$cli" init --profile "$profile" $capture_opt
   fi
 fi
 exit 0
