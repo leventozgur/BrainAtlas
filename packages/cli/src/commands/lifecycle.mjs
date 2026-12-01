@@ -419,6 +419,22 @@ async function pruneReleases(paths, { keep, current, previous, incoming = 0, dry
   }
   return result;
 }
+function releaseInUse(paths, version) {
+  return scanServers(paths.stateDir).live.some((entry) => !entry.release || entry.release === version);
+}
+async function removeReleaseDirectory(paths, version) {
+  try {
+    const target = join(paths.releasesDir, version);
+    const stat = await lstat(target);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+    if ((await realpath(target)) !== join(await realpath(paths.releasesDir), version)) return false;
+    await rm(target, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const HOOK_CLIENTS = Object.freeze({
   'claude-code': 'claude',
   codex: 'codex',
@@ -1193,8 +1209,30 @@ export async function update({ args, flag, value, json, plan, output, paths, env
     const { manifest } = await inspectReleaseArchive(archive, signer);
     const target = releaseLink(manifest.version);
     const previous = await readCurrent(paths);
-    if (await exists(join(paths.releasesDir, manifest.version)))
-      throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
+    let replacesOrphan = false;
+    if (await exists(join(paths.releasesDir, manifest.version))) {
+      if (target === previous) throw error('E_RELEASE_EXISTS', 'Release version is already installed (current).');
+      if (target === (await readPrevious(paths)))
+        throw error('E_RELEASE_EXISTS', 'Release version is already installed (rollback target).');
+      if (releaseInUse(paths, manifest.version))
+        throw error(
+          'E_RELEASE_EXISTS',
+          'Release version is already installed (in use by a running agent; restart your agents and update again).'
+        );
+      const existing = join(paths.releasesDir, manifest.version);
+      let orphan;
+      try {
+        const stat = await lstat(existing);
+        orphan =
+          stat.isDirectory() &&
+          !stat.isSymbolicLink() &&
+          (await realpath(existing)) === join(await realpath(paths.releasesDir), manifest.version);
+      } catch {
+        orphan = false;
+      }
+      if (!orphan) throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
+      replacesOrphan = true;
+    }
     const staging = `releases/.staging-${process.pid}-${Date.now()}`;
     const keep = keepReleasesOf(await loadConfig({ paths, env }).catch(() => null));
     if (plan) {
@@ -1211,10 +1249,13 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         target,
         prunedReleases: pruning.prunedReleases,
         keptInUse: pruning.keptInUse,
+        ...(replacesOrphan ? { replacesOrphan: true } : {}),
         ...(planWarnings.length ? { warnings: planWarnings } : {}),
       });
       return;
     }
+    if (replacesOrphan && !(await removeReleaseDirectory(paths, manifest.version)))
+      throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
     const state = {
       schemaVersion: 1,
       kind: 'update',
@@ -1241,10 +1282,27 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       const health = checkCurrentRelease(paths, env);
       if (!health.ok) {
         await switchCurrent(paths, previous);
+        const inUse = releaseInUse(paths, manifest.version);
+        const removed = !inUse && (await removeReleaseDirectory(paths, manifest.version));
         state.phase = 'rolled-back';
         await writeJsonFile(journalPath(paths), state, paths, env);
         await clearJournal(paths);
-        throw error('E_DOCTOR_FAILED', 'New release failed its health check; previous release restored.');
+        const failed = Object.entries(health.checks ?? {})
+          .filter(([, ok]) => !ok)
+          .map(([name]) => name);
+        const detail =
+          failed.length === 0 || (failed.length === 1 && failed[0] === 'doctor')
+            ? 'doctor output unreadable'
+            : failed.join(', ');
+        const cleanup = inUse
+          ? `releases/${manifest.version} is in use by a running agent and was kept; restart your agents and run the same update again.`
+          : removed
+            ? `releases/${manifest.version} removed.`
+            : `releases/${manifest.version} could not be removed; remove it manually.`;
+        throw error(
+          'E_DOCTOR_FAILED',
+          `New release failed its health check (failed: ${detail}); previous release restored and ${cleanup} Run \`brainatlas doctor\` for details, then run the same update again.`
+        );
       }
       await savePrevious(paths, previous, env);
       state.phase = 'complete';
@@ -1258,7 +1316,13 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         warnings: ['release-prune: releases could not be pruned.'],
       }));
       const stale = staleServerFinding(paths.stateDir, manifest.version);
-      const warnings = [...pruning.warnings, ...(stale ? [formatStaleServers(stale, manifest.version)] : [])];
+      const warnings = [
+        ...(replacesOrphan
+          ? [`release-orphan-replaced: releases/${manifest.version} from an earlier failed update was replaced.`]
+          : []),
+        ...pruning.warnings,
+        ...(stale ? [formatStaleServers(stale, manifest.version)] : []),
+      ];
       output({
         action: 'update',
         version: manifest.version,
@@ -1273,11 +1337,13 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       return;
     } catch (cause) {
       const currentJournal = await readJournal(paths).catch(() => null);
-      if (currentJournal?.phase === 'extracting' || currentJournal?.phase === 'prepared') {
+      if (currentJournal?.phase === 'extracting') {
         await rm(join(paths.dataDir, staging), { recursive: true, force: true });
         await clearJournal(paths);
-      } else if (currentJournal?.phase === 'switching') {
-        await switchCurrent(paths, previous);
+      } else if (currentJournal?.phase === 'prepared' || currentJournal?.phase === 'switching') {
+        if (currentJournal.phase === 'switching') await switchCurrent(paths, previous);
+        if ((await readCurrent(paths).catch(() => null)) === previous && !releaseInUse(paths, manifest.version))
+          await removeReleaseDirectory(paths, manifest.version);
         await clearJournal(paths);
       }
       throw cause;
