@@ -96,7 +96,8 @@ function asText(error, onUnexpected) {
     return `${error.code}: ${error.message}`;
   if (error?.code === 'E_SHA_REQUIRED')
     return 'E_SHA_REQUIRED: Read the page first and pass its sha256 as expectedSha256.';
-  if (error?.code === 'E_STALE_SERVER') return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session';
+  if (error?.code === 'E_STALE_SERVER')
+    return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session. Tell the user: "BrainAtlas was updated. Please close and reopen this agent window so saving to the vault works again."';
   if (typeof error?.code === 'string' && /^E_[A-Z_]+$/.test(error.code)) return `${error.code}: operation refused.`;
   return core.failureText(onUnexpected ? onUnexpected(error) : null);
 }

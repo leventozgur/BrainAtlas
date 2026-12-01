@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { redact } from '../../core/src/safety/index.mjs';
 import { absoluteVaultPath, resolvePaths, vaultStateDir } from '../../core/src/paths/index.mjs';
+import { installedRelease, scanServers } from '../../core/src/servers/index.mjs';
 import { SEMANTIC_DEFAULTS } from '../../core/src/config/index.mjs';
 import { SEMANTIC_BUDGET_MS, semanticEntryUrl, semanticRequested } from './semantic.mjs';
 
@@ -312,13 +313,32 @@ function retrieve(options, query, searchOptions, remaining, semantic, shadow) {
     worker.once('exit', () => finish(new Error('search')));
   });
 }
-/** @param {{client?:string,event?:string,stdin?:string,env?:object,now?:Date,config?:any}} [input] @returns {Promise<{stdout:string,exitCode:number,warmup?:(deadline:number)=>Promise<void>}>} */
+function staleUpdateNotice(serverStateDir, currentDir) {
+  if (!serverStateDir || !currentDir) return '';
+  const installed = installedRelease(currentDir);
+  if (!installed) return '';
+  const stale = scanServers(serverStateDir).live.some((entry) => entry.release !== null && entry.release !== installed);
+  if (!stale) return '';
+  return `BrainAtlas was updated to ${installed}. Agent sessions opened before the update cannot save to the vault until restarted; if this session was open before the update, tell the user to close and reopen this agent window.`;
+}
+/** @param {{client?:string,event?:string,stdin?:string,env?:object,now?:Date,config?:any,serverStateDir?:string,currentDir?:string}} [input] @returns {Promise<{stdout:string,exitCode:number,warmup?:(deadline:number)=>Promise<void>}>} */
 export async function runHook(input = {}) {
-  const { client, event, stdin = '', env = {}, config = {}, now = new Date() } = input;
+  const { client, event, stdin = '', env = {}, config = {}, now = new Date(), serverStateDir, currentDir } = input;
   if (!clients.has(client) || !events.has(event)) return { stdout: empty(client), exitCode: 2 };
   const start = Date.now();
   const deadline = Math.min(4700, Math.max(1, config.hooks?.deadlineMs ?? 4700));
   const mode = ['normal', 'economic', 'manual'].includes(config.hooks?.mode) ? config.hooks.mode : 'normal';
+  let notice = '';
+  if (
+    event === 'prompt'
+      ? client !== 'copilot'
+      : event === 'session-start' && ['claude', 'copilot', 'gemini'].includes(client)
+  ) {
+    try {
+      notice = staleUpdateNotice(serverStateDir, currentDir);
+      // eslint-disable-next-line no-empty
+    } catch {}
+  }
   let stateDir = config.stateDir || config.paths?.stateDir;
   if (!stateDir && config.vault?.path) {
     try {
@@ -443,6 +463,7 @@ export async function runHook(input = {}) {
     results = 0;
     outcome = error.message === 'deadline' ? 'deadline' : 'error';
   }
+  if (notice) context = context ? `${notice}\n${context}` : notice;
   await metric(stateDir, {
     ts: now.toISOString(),
     client,
