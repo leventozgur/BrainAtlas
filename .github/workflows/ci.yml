@@ -1,6 +1,9 @@
 name: CI
 on:
+  # Branch pushes with an open PR already run via pull_request; running both doubled the macOS queue and caused 30 min timeouts.
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
 jobs:
   test:
