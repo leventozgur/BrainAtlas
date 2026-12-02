@@ -43,7 +43,7 @@ export async function semanticHits({
     module.validateConfiguredProvider(settings);
     const provider = module.createOllamaProvider({
       ...settings,
-      timeoutMs: Math.max(1, budgetMs - (Date.now() - started)),
+      timeoutMs: Math.max(1, budgetMs - (Date.now() - started) + 25),
       fetchImpl,
     });
     const index = await module.readSemanticIndex(stateDir);
@@ -106,7 +106,7 @@ export async function semanticHits({
   }));
   try {
     const outcome = await Promise.race([work, expired]);
-    if (outcome === EXPIRED || Date.now() - started > budgetMs) return fallback('deadline');
+    if (outcome === EXPIRED || Date.now() - started >= budgetMs) return fallback('deadline');
     if (outcome.fallback) return fallback(outcome.fallback);
     return { results: outcome.results, semantic: 'used' };
   } finally {
