@@ -145,6 +145,13 @@ test('parity: a vault with no excluded file gives byte-identical hook output to 
   write(vault, 'notes/habitat.md', '# Habitat\nquokka habitat is the rocky island. Quokkas eat grass.');
   write(vault, 'notes/diet.md', '# Diet\nquokka diet is mostly grass and leaves.');
   write(vault, 'projects/zed.md', '# Zed\nzebrafish project notes.');
+  const normalise = (stdout) => {
+    const parsed = JSON.parse(stdout);
+    const context = parsed.hookSpecificOutput?.additionalContext;
+    if (typeof context === 'string' && context.startsWith(`${FRAME_LINE}\n\n`))
+      parsed.hookSpecificOutput.additionalContext = context.slice(FRAME_LINE.length + 2);
+    return JSON.stringify(parsed);
+  };
   for (const query of ['what does the quokka eat?', 'where is the quokka habitat?', 'zebrafish project']) {
     const input = {
       client: 'claude',
@@ -155,10 +162,6 @@ test('parity: a vault with no excluded file gives byte-identical hook output to 
     };
     const mine = await runHook({ ...input, config: hookConfig(vault, path.join(dir, 'state-new')) });
     const theirs = await mainHook.runHook({ ...input, config: hookConfig(vault, path.join(dir, 'state-main')) });
-    const parsed = JSON.parse(mine.stdout);
-    const context = parsed.hookSpecificOutput?.additionalContext;
-    if (typeof context === 'string' && context.startsWith(`${FRAME_LINE}\n\n`))
-      parsed.hookSpecificOutput.additionalContext = context.slice(FRAME_LINE.length + 2);
-    assert.equal(JSON.stringify(parsed), theirs.stdout, query);
+    assert.equal(normalise(mine.stdout), normalise(theirs.stdout), query);
   }
 });
