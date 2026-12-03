@@ -1479,8 +1479,6 @@ export function createServer(options) {
             };
           } else if (patch) {
             if ('section' in patch) {
-              // Raw text is needed because wiki.readPage trims the body;
-              // a section patch must keep the text outside the replaced span.
               const raw = await readFile(target, 'utf8');
               crlf = usesCrlf(raw);
               next = {
