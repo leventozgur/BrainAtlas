@@ -278,12 +278,15 @@ test('BA-23 c2: hook process on the clean vault equals main hook behaviour (no b
     [join(MAIN, 'packages/hooks/bin/brainatlas-hook.mjs'), 'claude', 'prompt'],
     { input, env: mainEnv, encoding: 'utf8', timeout: 20000, cwd: MAIN }
   );
-  const parsed = JSON.parse(devOut.stdout);
-  const context = parsed.hookSpecificOutput?.additionalContext;
-  if (typeof context === 'string' && context.startsWith(`${FRAME_LINE}\n\n`))
-    parsed.hookSpecificOutput.additionalContext = context.slice(FRAME_LINE.length + 2);
+  const normalise = (stdout) => {
+    const parsed = JSON.parse(stdout);
+    const context = parsed.hookSpecificOutput?.additionalContext;
+    if (typeof context === 'string' && context.startsWith(`${FRAME_LINE}\n\n`))
+      parsed.hookSpecificOutput.additionalContext = context.slice(FRAME_LINE.length + 2);
+    return JSON.stringify(parsed);
+  };
   assert.equal(devOut.status, mainOut.status);
-  assert.equal(JSON.stringify(parsed), mainOut.stdout);
+  assert.equal(normalise(devOut.stdout), normalise(mainOut.stdout));
   assert.match(devOut.stdout, /GOODALPHA/, 'hook must actually answer, not return an empty result');
 });
 

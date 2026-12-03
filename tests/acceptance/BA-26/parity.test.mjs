@@ -124,18 +124,22 @@ test('H4 hook: identical prompt-hook output on a vault without sensitive fields'
       },
       now: NOW,
     });
-  const diffs = [];
-  let injected = 0;
-  for (const [i, prompt] of PROMPTS.entries()) {
-    const raw = await run(W, vw, prompt, `s${i}`),
-      b = await run(M, vm, prompt, `s${i}`);
-    const parsed = JSON.parse(raw.stdout);
+  const normalise = (stdout) => {
+    const parsed = JSON.parse(stdout);
     const context = parsed.hookSpecificOutput?.additionalContext;
     if (typeof context === 'string' && context.startsWith(`${W.hooks.FRAME_LINE}\n\n`))
       parsed.hookSpecificOutput.additionalContext = context.slice(W.hooks.FRAME_LINE.length + 2);
-    const a = { ...raw, stdout: JSON.stringify(parsed) };
-    if (a.stdout.includes('additionalContext')) injected++;
-    if (a.stdout !== b.stdout || a.exitCode !== b.exitCode) diffs.push(prompt);
+    return JSON.stringify(parsed);
+  };
+  const diffs = [];
+  let injected = 0;
+  for (const [i, prompt] of PROMPTS.entries()) {
+    const a = await run(W, vw, prompt, `s${i}`),
+      b = await run(M, vm, prompt, `s${i}`);
+    const aStdout = normalise(a.stdout),
+      bStdout = normalise(b.stdout);
+    if (aStdout.includes('additionalContext')) injected++;
+    if (aStdout !== bStdout || a.exitCode !== b.exitCode) diffs.push(prompt);
   }
   t.diagnostic(`H4 hook prompts compared: ${PROMPTS.length}, with injected context: ${injected}`);
   assert.ok(injected >= 2, 'hook must inject context for parity to be meaningful');
