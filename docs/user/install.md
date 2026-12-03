@@ -16,7 +16,7 @@ The output includes `brainatlas-<v>-lite.tgz`, `brainatlas-<v>-full.tgz`, `insta
 ssh-keygen -Y sign -n brainatlas-release -f <private-key> SHA256SUMS
 ```
 
-This creates `SHA256SUMS.sig`. Distribute the complete folder, including `release/allowed_signers`, to the installation host. Do not publish a signing private key.
+This creates `SHA256SUMS.sig`. Distribute the complete folder, including `release/allowed_signers`, to the installation host. Do not publish a signing private key. See [Release signing key](release-signing.md) for backup, loss, rotation and compromise procedures.
 
 ## Online acquisition
 

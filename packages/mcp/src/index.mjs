@@ -505,7 +505,7 @@ export function createServer(options) {
       background = null;
     });
   };
-  const server = new McpServer({ name: 'brainatlas-mcp', version: '0.1.0' });
+  const server = new McpServer({ name: 'brainatlas-mcp', version: core.VERSION });
   server.server.onclose = () => backgroundController.abort();
   const close = server.close.bind(server);
   server.close = async () => {
