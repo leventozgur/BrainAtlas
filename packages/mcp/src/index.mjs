@@ -603,7 +603,8 @@ export function createServer(options) {
   };
   const parseLogNote = (logNote) => {
     if (logNote === undefined) return undefined;
-    if (!core.validLogNote(logNote)) throw mcpError('E_INVALID_INPUT', 'logNote must be one line of 1 to 300 characters.');
+    if (!core.validLogNote(logNote))
+      throw mcpError('E_INVALID_INPUT', 'logNote must be one line of 1 to 300 characters.');
     const note = logNote.trim();
     checkWrite('wiki/log.md', note);
     return note;
@@ -1479,8 +1480,6 @@ export function createServer(options) {
             };
           } else if (patch) {
             if ('section' in patch) {
-              // Raw text is needed because wiki.readPage trims the body;
-              // a section patch must keep the text outside the replaced span.
               const raw = await readFile(target, 'utf8');
               crlf = usesCrlf(raw);
               next = {
