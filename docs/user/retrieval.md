@@ -35,6 +35,8 @@ sets it. See [MCP tools](../contracts/mcp-tools.md).
 
 A page with `sensitivity: personal` or `inject: never` in its frontmatter is still searchable, and `wiki_query` and `wiki_read_page` return it. Its result carries `inject: "never"`. The prompt and session-start hooks never inject such a page, and the session-start recap leaves it out. Use it for notes that must not appear as context in unrelated sessions.
 
+The prompt hook frames the retrieved notes it injects as untrusted reference data, not instructions.
+
 Trust changes only the order of pages that already match the question. It never decides whether an answer is given: a question with no good match still gets no answer, and a weak page still answers a question when it is the best match. A corpus whose pages have no provenance fields gets exactly the same results as before.
 
 ## Search scope

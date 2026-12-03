@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, readFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runHook } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook } from '../../packages/hooks/src/index.mjs';
 
 const NOW = new Date('2026-11-10T00:00:00Z');
 const logLine = (ts, entry) => `- ${ts} ${JSON.stringify(entry)}`;
@@ -104,7 +104,7 @@ test('BA-26: e-mail and TR phone numbers in injected text are redacted; checksum
 test('BA-26: a page without the restriction keeps the previous output byte for byte', async (t) => {
   const f = await fixture(t, { 'wiki/topic.md': '# Topic\nzebrafish topic evidence' });
   const context = await ask(f, 'zebrafish', 'ba26-legacy');
-  assert.equal(context, 'Topic (wiki/topic.md)\n# Topic\nzebrafish topic evidence');
+  assert.equal(context, `${FRAME_LINE}\n\nTopic (wiki/topic.md)\n# Topic\nzebrafish topic evidence`);
 });
 
 test('BA-26: the session-start recap omits restricted pages and keeps the others', async (t) => {

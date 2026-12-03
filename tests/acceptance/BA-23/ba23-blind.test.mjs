@@ -9,6 +9,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { defaultConfig } from '../../../packages/core/src/config/index.mjs';
 import { resolvePaths } from '../../../packages/core/src/paths/index.mjs';
+import { FRAME_LINE } from '../../../packages/hooks/src/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEV = resolve(HERE, '../../..');
@@ -277,8 +278,12 @@ test('BA-23 c2: hook process on the clean vault equals main hook behaviour (no b
     [join(MAIN, 'packages/hooks/bin/brainatlas-hook.mjs'), 'claude', 'prompt'],
     { input, env: mainEnv, encoding: 'utf8', timeout: 20000, cwd: MAIN }
   );
+  const parsed = JSON.parse(devOut.stdout);
+  const context = parsed.hookSpecificOutput?.additionalContext;
+  if (typeof context === 'string' && context.startsWith(`${FRAME_LINE}\n\n`))
+    parsed.hookSpecificOutput.additionalContext = context.slice(FRAME_LINE.length + 2);
   assert.equal(devOut.status, mainOut.status);
-  assert.equal(devOut.stdout, mainOut.stdout);
+  assert.equal(JSON.stringify(parsed), mainOut.stdout);
   assert.match(devOut.stdout, /GOODALPHA/, 'hook must actually answer, not return an empty result');
 });
 

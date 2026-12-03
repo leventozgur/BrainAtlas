@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { runHook } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook } from '../../packages/hooks/src/index.mjs';
 import { createServer } from '../../packages/mcp/src/index.mjs';
 import { defaultConfig } from '../../packages/core/src/config/index.mjs';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -155,6 +155,10 @@ test('parity: a vault with no excluded file gives byte-identical hook output to 
     };
     const mine = await runHook({ ...input, config: hookConfig(vault, path.join(dir, 'state-new')) });
     const theirs = await mainHook.runHook({ ...input, config: hookConfig(vault, path.join(dir, 'state-main')) });
-    assert.equal(mine.stdout, theirs.stdout, query);
+    const parsed = JSON.parse(mine.stdout);
+    const context = parsed.hookSpecificOutput?.additionalContext;
+    if (typeof context === 'string' && context.startsWith(`${FRAME_LINE}\n\n`))
+      parsed.hookSpecificOutput.additionalContext = context.slice(FRAME_LINE.length + 2);
+    assert.equal(JSON.stringify(parsed), theirs.stdout, query);
   }
 });

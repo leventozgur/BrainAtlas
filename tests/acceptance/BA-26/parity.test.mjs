@@ -127,8 +127,13 @@ test('H4 hook: identical prompt-hook output on a vault without sensitive fields'
   const diffs = [];
   let injected = 0;
   for (const [i, prompt] of PROMPTS.entries()) {
-    const a = await run(W, vw, prompt, `s${i}`),
+    const raw = await run(W, vw, prompt, `s${i}`),
       b = await run(M, vm, prompt, `s${i}`);
+    const parsed = JSON.parse(raw.stdout);
+    const context = parsed.hookSpecificOutput?.additionalContext;
+    if (typeof context === 'string' && context.startsWith(`${W.hooks.FRAME_LINE}\n\n`))
+      parsed.hookSpecificOutput.additionalContext = context.slice(W.hooks.FRAME_LINE.length + 2);
+    const a = { ...raw, stdout: JSON.stringify(parsed) };
     if (a.stdout.includes('additionalContext')) injected++;
     if (a.stdout !== b.stdout || a.exitCode !== b.exitCode) diffs.push(prompt);
   }

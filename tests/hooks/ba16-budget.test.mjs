@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runHook } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook } from '../../packages/hooks/src/index.mjs';
 
 const NOW = new Date('2026-11-10T00:00:00Z');
 
@@ -50,7 +50,7 @@ test('BA-16-F1: a small retrieval budget never leaves a path header cut short', 
 
 test('BA-16-F1b: only pages whose header was injected are recorded as seen', async (t) => {
   const f = await fixture(t, twoPages);
-  const first = await ask(f, 'zebrafish', 'f1b', { budgetChars: 140 });
+  const first = await ask(f, 'zebrafish', 'f1b', { budgetChars: 220 });
   const second = await ask(f, 'zebrafish', 'f1b');
   const pages = ['alpha.md', 'beta.md'];
   const injected = pages.filter((p) => first.includes(`(${p})`));
@@ -118,7 +118,7 @@ test('BA-16 property: for every budget 1..200 no output contains an incomplete p
 test('BA-16: a very large section is bounded in size', async (t) => {
   const f = await fixture(t, { 'huge.md': `# Huge\nzebrafish ${'x '.repeat(200_000)}` });
   const context = await ask(f, 'zebrafish', 'huge');
-  assert.match(context, /^Huge \(huge\.md\)\n# Huge\nzebrafish/u);
+  assert.ok(context.startsWith(`${FRAME_LINE}\n\nHuge (huge.md)\n# Huge\nzebrafish`), context);
   assert.ok(
     JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }).length <=
       4002

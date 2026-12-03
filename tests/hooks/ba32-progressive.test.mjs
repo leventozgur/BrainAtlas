@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runHook } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook } from '../../packages/hooks/src/index.mjs';
 
 const NOW = new Date('2026-11-10T00:00:00Z');
 const HEADER = 'More matches (open with wiki_read_page path + anchor):';
@@ -84,7 +84,7 @@ test('BA-32: the state file stores full-block paths without the fragment; pointe
 test('BA-32: one result gives one full block and no header; three results give two blocks, header and one pointer', async (t) => {
   const one = await fixture(t, numbered(1));
   const single = await ask(one, 'one', 'zebrafish');
-  assert.deepEqual(single.split('\n'), ['Page 1 (p1.md#page-1)', '# Page 1', 'zebrafish note 1']);
+  assert.deepEqual(single.split('\n'), [FRAME_LINE, '', 'Page 1 (p1.md#page-1)', '# Page 1', 'zebrafish note 1']);
   const three = await fixture(t, numbered(3));
   const context = await ask(three, 'three', 'zebrafish');
   assert.deepEqual(context.split('\n').slice(-2), [HEADER, '- Page 3 › Page 3 (p3.md#page-3)']);
@@ -94,7 +94,7 @@ test('BA-32: one result gives one full block and no header; three results give t
 test('BA-32b: a 2000-unit snippet in the first full block is not clipped by progressive packing', async (t) => {
   const f = await fixture(t, { 'long.md': `# Long\nzebrafish ${'a'.repeat(2000)}` });
   const context = await ask(f, 'long', 'zebrafish');
-  const excerpt = context.split('\n').slice(1).join('\n');
+  const excerpt = context.split('\n').slice(3).join('\n');
   assert.equal(excerpt.length, 2017);
   assert.equal(excerpt, `# Long\nzebrafish ${'a'.repeat(2000)}`);
   assert.equal(excerpt.endsWith('…'), false);
@@ -106,7 +106,7 @@ test('BA-32b: the second full block is clipped to 300 units and the cut never sp
     'zz-astral.md': `# Astral\nzebrafish ${'a'.repeat(279)}😀${'b'.repeat(100)}`,
   });
   const context = await ask(f, 'astral', 'zebrafish');
-  const blocks = context.split('\n\n');
+  const blocks = context.split('\n\n').slice(1);
   assert.equal(blocks[0].split('\n').slice(1).join('\n'), ['# Strong', 'zebrafish '.repeat(6).trim()].join('\n'));
   const excerpt = blocks[1].split('\n').slice(1).join('\n');
   assert.equal(excerpt.length, 299);

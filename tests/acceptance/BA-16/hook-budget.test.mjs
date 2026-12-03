@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HOOK =
   process.env.BA16_HOOK_MODULE || fileURLToPath(new URL('../../../packages/hooks/src/index.mjs', import.meta.url));
-const { runHook } = await import(pathToFileURL(HOOK).href);
+const { FRAME_LINE, runHook } = await import(pathToFileURL(HOOK).href);
 const NOW = new Date('2026-11-10T00:00:00Z');
 const TAIL = 'Zx9Qw3rT7yU1iO5pA2sD8fGh';
 const SECRET = ['sk', 'ant'].join('-') + '-' + TAIL;
@@ -60,6 +60,7 @@ function audit(context, pages) {
   let current = null;
   if (!context) return { blocks, problems };
   for (const line of context.split('\n')) {
+    if (line === FRAME_LINE) continue;
     if (byHeader.has(line)) {
       current = { page: byHeader.get(line), lines: [] };
       blocks.push(current);
@@ -130,7 +131,7 @@ test('property: budgets 1..200 and 300, 1000, 1400, 1500, 4002 stay within limit
       assert.deepEqual(audit(e.context, SMALL).problems, [], `economic budget ${b}`);
     }
   }
-  assert.ok(injectingBudgets > 100, `expected many injecting budgets, got ${injectingBudgets}`);
+  assert.ok(injectingBudgets > 55, `expected many injecting budgets, got ${injectingBudgets}`);
 });
 
 test('limits: budgetChars above 4002 is capped at 4002; economic 1500 and codex 1400 caps hold', async (t) => {
