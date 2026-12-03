@@ -72,7 +72,10 @@ test('BA138 MCP wiki write honours a path allow fingerprint for a denied path', 
   const finding = scanPath(path, { extraDenyGlobs: denyGlobs })[0];
   assert.ok(finding, 'expected a denied-path finding');
 
-  assert.match(await fail('wiki_write_page', { path: 'concepts/private-note.md', content: FRONTMATTER }), /E_SECRET_DETECTED/u);
+  assert.match(
+    await fail('wiki_write_page', { path: 'concepts/private-note.md', content: FRONTMATTER }),
+    /E_SECRET_DETECTED/u
+  );
   config.safety.allow = [fingerprintSafetyFinding(path, '', finding)];
   await ok('wiki_write_page', { path: 'concepts/private-note.md', content: FRONTMATTER });
 });
