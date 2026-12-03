@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, link, symlink } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { runHook, buildHookCommand } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook, buildHookCommand } from '../../packages/hooks/src/index.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'hooks-test-'));
@@ -41,7 +41,9 @@ test('client envelopes, session handoff and unsupported events', async (t) => {
   const gemini = await call(f.config, 'gemini');
   assert.equal(gemini.exitCode, 0);
   assert.deepEqual(JSON.parse(gemini.stdout), {
-    hookSpecificOutput: { additionalContext: 'Topic (topic.md)\n# Topic\nknowledge topic evidence' },
+    hookSpecificOutput: {
+      additionalContext: `${FRAME_LINE}\n\nTopic (topic.md)\n# Topic\nknowledge topic evidence`,
+    },
   });
   assert.equal(
     (

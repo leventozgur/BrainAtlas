@@ -11,7 +11,7 @@ const WORKER =
   process.env.BA16_WORKER_MODULE || fileURLToPath(new URL('../../../packages/hooks/src/worker.mjs', import.meta.url));
 const HOOK =
   process.env.BA16_HOOK_MODULE || fileURLToPath(new URL('../../../packages/hooks/src/index.mjs', import.meta.url));
-const { runHook } = await import(pathToFileURL(HOOK).href);
+const { FRAME_LINE, runHook } = await import(pathToFileURL(HOOK).href);
 const NOW = new Date('2026-11-10T00:00:00Z');
 const EXCERPT_LIMIT = 4002;
 const LONE_SURROGATE = /[\uD800-\uDFFF]/u;
@@ -111,7 +111,7 @@ test('hook: the injected context never contains a lone surrogate, across budgets
     assert.ok(r.stdout.length <= EXCERPT_LIMIT, `budget ${budget}: stdout ${r.stdout.length}`);
     if (r.context)
       assert.ok(
-        r.context.startsWith('Emoji (emoji.md)'),
+        r.context.startsWith(`${FRAME_LINE}\n\nEmoji (emoji.md)`),
         `budget ${budget}: ${JSON.stringify(r.context.slice(0, 40))}`
       );
   }

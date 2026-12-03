@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runHook } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook } from '../../packages/hooks/src/index.mjs';
 
 const NOW = new Date('2026-11-10T00:00:00Z');
 const HEADER = 'More matches (open with wiki_read_page path + anchor):';
@@ -45,7 +45,11 @@ async function run(f, session, prompt, { hooks = {}, retrieval = {}, client = 'c
 
 const ask = async (f, session, prompt, options) =>
   text(await run(f, session, prompt, { hooks: { disclosure: 'progressive' }, ...options }));
-const excerpts = (context) => context.split('\n\n').map((block) => block.split('\n').slice(1).join('\n'));
+const excerpts = (context) =>
+  context
+    .split('\n\n')
+    .slice(1)
+    .map((block) => block.split('\n').slice(1).join('\n'));
 const strong = ['# Strong', 'zebrafish '.repeat(6).trim()].join('\n');
 const clipped = (snippet) => ({ 'aa.md': `${strong}\n`, 'zz-long.md': snippet });
 
@@ -124,7 +128,7 @@ test('BA-32b: nine results still give two blocks, the header and six pointers; m
 
 test('BA-32b: full mode keeps the pinned multi-result output and matches an absent disclosure', async (t) => {
   const pages = { 'alpha.md': '# Alpha\nzebrafish alpha note.\n', 'beta.md': '# Beta\nzebrafish beta note.\n' };
-  const expected = 'Alpha (alpha.md)\n# Alpha\nzebrafish alpha note.\n\nBeta (beta.md)\n# Beta\nzebrafish beta note.';
+  const expected = `${FRAME_LINE}\n\nAlpha (alpha.md)\n# Alpha\nzebrafish alpha note.\n\nBeta (beta.md)\n# Beta\nzebrafish beta note.`;
   const absent = await run(await fixture(t, pages), 'full', 'zebrafish');
   const full = await run(await fixture(t, pages), 'full', 'zebrafish', { hooks: { disclosure: 'full' } });
   assert.equal(text(absent), expected);
