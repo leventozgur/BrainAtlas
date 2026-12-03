@@ -8,8 +8,11 @@ const assignment =
   /(?<![A-Za-z0-9_])([A-Za-z_\u00c7\u00e7\u011e\u011f\u0130\u0131\u00d6\u00f6\u015e\u015f\u00dc\u00fc][A-Za-z0-9_.\u00c7\u00e7\u011e\u011f\u0130\u0131\u00d6\u00f6\u015e\u015f\u00dc\u00fc-]{0,127})["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|(\$\{[A-Za-z_][A-Za-z0-9_]*\}|[^\s,;"'\]}]+))/g;
 const secretKey =
   /(?:password|passwd|passphrase|(?:^|[_ .-])pwd|secret|token|api[_ .-]?key|access[_ .-]?key|credential|private[_ .-]?key)|(?:^|[_ .-])(?:\u015fifre|sifre|parola)$/i;
+const passKey = /(?:^|[_ .-])pass$/i;
 const explicitKey = /(?:password|passwd|passphrase|(?:^|[_ .-])pwd|secret)|(?:^|[_ .-])(?:\u015fifre|sifre|parola)$/i;
 const foldKey = (key) => key.replace(/[\u0130\u0131I]/g, 'i');
+const proseKey =
+  /(?<![A-Za-z0-9_\u00c7\u00e7\u011e\u011f\u0130\u0131\u00d6\u00f6\u015e\u015f\u00dc\u00fc])(?:password|passwd|passphrase|parola|[\u015f\u015esS][i\u0130\u0131I][fF][rR][eE])(?![A-Za-z0-9_\u00c7\u00e7\u011e\u011f\u0130\u0131\u00d6\u00f6\u015e\u015f\u00dc\u00fc])\s+is\s+([^\s,;"'`)\]}]+)/gi;
 const queryPair =
   /(?<=[?&;#])([A-Za-z_\u00c7\u00e7\u011e\u011f\u0130\u0131\u00d6\u00f6\u015e\u015f\u00dc\u00fc][A-Za-z0-9_.\u00c7\u00e7\u011e\u011f\u0130\u0131\u00d6\u00f6\u015e\u015f\u00dc\u00fc-]{0,127})=(\$\{[A-Za-z_][A-Za-z0-9_]*\}|[^\s&;#"'<>,\]}]+)/g;
 const queryExplicit = /(?:^|[_.-])(?:password|passwd|passphrase|pwd|secret|\u015fifre|sifre|parola)$/i;
@@ -57,7 +60,14 @@ export function scanText(text, options = {}) {
     if (before && '?&;#'.includes(before)) continue;
     const key = foldKey(match[1]),
       value = match[2] ?? match[3] ?? match[4];
-    if (!secretKey.test(key) || safeKey.test(key) || !value || placeholder.test(value)) continue;
+    if ((!secretKey.test(key) && !passKey.test(key)) || safeKey.test(key) || !value || placeholder.test(value))
+      continue;
+    if (passKey.test(key) && !secretKey.test(key)) {
+      if (value.length < 8 || !/[a-z]/i.test(value) || !/[0-9]/.test(value)) continue;
+      const start = match.index + match[0].lastIndexOf(value);
+      add('secret-assignment', start, start + value.length);
+      continue;
+    }
     if (!explicitKey.test(key) && !highEntropy(value)) continue;
     const start = match.index + match[0].lastIndexOf(value);
     add(
@@ -69,6 +79,13 @@ export function scanText(text, options = {}) {
       start,
       start + value.length
     );
+  }
+  for (const match of text.matchAll(proseKey)) {
+    const raw = match[1],
+      value = raw.endsWith('.') ? raw.slice(0, -1) : raw;
+    if (value.length < 8 || !/[a-z]/i.test(value) || !/[0-9]/.test(value) || placeholder.test(value)) continue;
+    const start = match.index + match[0].length - raw.length;
+    add('secret-assignment', start, start + value.length);
   }
   for (const match of text.matchAll(queryPair)) {
     const key = foldKey(match[1]),
