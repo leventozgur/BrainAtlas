@@ -320,6 +320,68 @@ test('sync inventory suppresses only exact fingerprinted findings and keeps cont
   assert.ok(revokedInventory.refused.some((row) => row.path === path && row.ruleId === 'secret-assignment'));
 });
 
+test('sync allows exact fingerprinted content through push and pull and refuses changed values', async (t) => {
+  const path = 'wiki/entities/approved.md';
+  const content = 'A note\nsecret: "S-ALLOW-sync-29QaWsEdRfTg"\n';
+  const finding = scanText(content).find((row) => row.ruleId === 'secret-assignment');
+  const config = {
+    safety: { allow: [fingerprintSafetyFinding(path, content, finding)] },
+    sync: { options: {} },
+  };
+  const fx = await fixture(t, { config });
+  const a = await fx.host('host-a'),
+    b = await fx.host('host-b');
+  await put(a, path, content);
+  const pushed = await a.engine.run();
+  assert.equal(pushed.pushed, 1);
+  assert.equal(
+    pushed.refused.some((row) => row.path === path),
+    false
+  );
+  const pulled = await b.engine.run();
+  assert.equal(pulled.pulled, 1);
+  assert.equal(
+    pulled.refused.some((row) => row.path === path),
+    false
+  );
+  assert.equal(await readFile(join(b.vaultPath, path), 'utf8'), content);
+
+  const changed = 'A note\nsecret: "S-ALLOW-sync-changed-83LmNpQrStUv"\n';
+  await put(a, path, changed);
+  const refused = await a.engine.run();
+  assert.equal(refused.pushed, 0);
+  assert.ok(refused.refused.some((row) => row.path === path && row.ruleId === 'secret-assignment'));
+});
+
+test('sync pushes and pulls an allowed denied path from the scope deny list', async (t) => {
+  const path = 'wiki/entities/private-notes.md';
+  const content = '# Allowed denied path\n';
+  const deny = ['wiki/entities/private-*.md'];
+  const finding = scanPath(path, { denyGlobs: deny })[0];
+  assert.ok(finding, 'expected a denied-path finding');
+  const config = {
+    safety: { allow: [fingerprintSafetyFinding(path, '', finding)] },
+    sync: { options: { deny } },
+  };
+  const fx = await fixture(t, { config });
+  const a = await fx.host('host-a'),
+    b = await fx.host('host-b');
+  await put(a, path, content);
+  const pushed = await a.engine.run();
+  assert.equal(pushed.pushed, 1);
+  assert.equal(
+    pushed.refused.some((row) => row.path === path),
+    false
+  );
+  const pulled = await b.engine.run();
+  assert.equal(pulled.pulled, 1);
+  assert.equal(
+    pulled.refused.some((row) => row.path === path),
+    false
+  );
+  assert.equal(await readFile(join(b.vaultPath, path), 'utf8'), content);
+});
+
 test('sync inventory always excludes legacy and retrieval cache paths, even with a catch-all include', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'sync-cache-scope-'));
   t.after(() => rm(root, { recursive: true, force: true }));

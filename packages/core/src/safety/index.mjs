@@ -180,6 +180,9 @@ export function isSafetyFindingAllowed(relPath, text, finding, allow = []) {
       (Object.hasOwn(fingerprint, 'sha256') ? entry.sha256 === fingerprint.sha256 : !Object.hasOwn(entry, 'sha256'))
   );
 }
+export function filterAllowedFindings(relPath, text, findings, allow = []) {
+  return findings.filter((finding) => !isSafetyFindingAllowed(relPath, text, finding, allow));
+}
 export function redact(text, options = {}) {
   const findings = scanText(text, options);
   if (options.personal) {

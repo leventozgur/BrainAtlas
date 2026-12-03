@@ -2,7 +2,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, rename, rm, stat, unlink } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { scanPath, scanText } from '../../../packages/core/src/safety/index.mjs';
+import { filterAllowedFindings, scanPath, scanText } from '../../../packages/core/src/safety/index.mjs';
 import { managedPolicyBlock } from '../../../packages/core/src/vault/policy.mjs';
 import { templatePath } from '../../../packages/core/src/paths/index.mjs';
 import { BrainAtlasError } from '../../../packages/core/src/util/errors.mjs';
@@ -210,6 +210,7 @@ export function createSyncEngine({
     throw new SyncTransportError('E_TRANSPORT_UNAVAILABLE');
   const root = resolve(vaultPath),
     syncDir = join(stateDir, 'sync');
+  const filterFindings = (path, text, findings) => filterAllowedFindings(path, text, findings, config?.safety?.allow);
   const manifestPath = join(syncDir, 'last-synced-manifest.json');
   const journalPath = join(syncDir, 'journal.json');
   const conflictsPath = join(syncDir, 'conflicts.json');
@@ -622,7 +623,7 @@ export function createSyncEngine({
         return (
           scope.include.some((glob) => globMatch(glob, path)) &&
           !scope.localOnly.some((glob) => globMatch(glob, path)) &&
-          scanPath(path, { denyGlobs: scope.deny }).length === 0 &&
+          filterFindings(path, '', scanPath(path, { denyGlobs: scope.deny })).length === 0 &&
           !excluded.has(path)
         );
       };
@@ -677,7 +678,7 @@ export function createSyncEngine({
           scope.localOnly.some((glob) => globMatch(glob, path))
         )
           continue;
-        const pathFindings = scanPath(path, { denyGlobs: scope.deny });
+        const pathFindings = filterFindings(path, '', scanPath(path, { denyGlobs: scope.deny }));
         if (pathFindings.length) {
           result.refused.push({ path, ruleId: pathFindings[0].ruleId });
           excluded.add(path);
@@ -685,13 +686,14 @@ export function createSyncEngine({
         }
         const remote = await tx.get(path);
         if (!remote) continue;
-        const findings = scanText(Buffer.from(remote.bytes).toString('utf8'));
+        const remoteText = Buffer.from(remote.bytes).toString('utf8');
+        const findings = filterFindings(path, remoteText, scanText(remoteText));
         if (findings.length) {
           result.refused.push({ path, ruleId: findings[0].ruleId });
           excluded.add(path);
           continue;
         }
-        if (isLocalOnlyFrontmatter(Buffer.from(remote.bytes).toString('utf8'))) {
+        if (isLocalOnlyFrontmatter(remoteText)) {
           excluded.add(path);
           continue;
         }
@@ -795,8 +797,9 @@ export function createSyncEngine({
       async function conflict(path, kind, local, remote, base, rev, copy = true) {
         let safeRemote = remote;
         if (remote) {
-          const pathFindings = scanPath(path, { denyGlobs: scope.deny });
-          const contentFindings = scanText(remote.bytes.toString('utf8'));
+          const pathFindings = filterFindings(path, '', scanPath(path, { denyGlobs: scope.deny }));
+          const remoteText = remote.bytes.toString('utf8');
+          const contentFindings = filterFindings(path, remoteText, scanText(remoteText));
           if (pathFindings.length || contentFindings.length) {
             await refuse(path, (pathFindings[0] ?? contentFindings[0]).ruleId);
             safeRemote = null;
@@ -820,8 +823,9 @@ export function createSyncEngine({
       }
       async function pull(path, remote, local, base) {
         const operation = await recordOperation(path, 'pull', remote.hash);
-        const pathFindings = scanPath(path, { denyGlobs: scope.deny });
-        const contentFindings = scanText(remote.bytes.toString('utf8'));
+        const pathFindings = filterFindings(path, '', scanPath(path, { denyGlobs: scope.deny }));
+        const remoteText = remote.bytes.toString('utf8');
+        const contentFindings = filterFindings(path, remoteText, scanText(remoteText));
         if (pathFindings.length || contentFindings.length) {
           await refuse(path, (pathFindings[0] ?? contentFindings[0]).ruleId);
           operation.state = 'refused';
@@ -836,8 +840,9 @@ export function createSyncEngine({
       async function push(path, local, remote, base, bytes = local.bytes, merged = false) {
         const payload = Buffer.from(bytes),
           hash = sha256(payload);
-        const pathFindings = scanPath(path, { denyGlobs: scope.deny });
-        const contentFindings = scanText(payload.toString('utf8'));
+        const pathFindings = filterFindings(path, '', scanPath(path, { denyGlobs: scope.deny }));
+        const payloadText = payload.toString('utf8');
+        const contentFindings = filterFindings(path, payloadText, scanText(payloadText));
         if (pathFindings.length || contentFindings.length) {
           await refuse(path, (pathFindings[0] ?? contentFindings[0]).ruleId);
           return false;

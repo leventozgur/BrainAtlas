@@ -535,8 +535,13 @@ export function createServer(options) {
     if (isAbsolute(normalized) || normalized.split('/').some((part) => !part || part === '.' || part === '..'))
       throw mcpError('E_PATH_ESCAPE', 'Path is invalid.');
     if (normalized.split('/').at(-1) === LOCK_FILE_NAME) throw mcpError('E_PATH_ESCAPE', 'Path is invalid.');
-    if (core.scanPath(`wiki/${normalized}`, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] }).length)
-      throw mcpError('E_SECRET_DETECTED', 'write refused: denied path');
+    const pathFindings = core.filterAllowedFindings(
+      `wiki/${normalized}`,
+      '',
+      core.scanPath(`wiki/${normalized}`, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] }),
+      config.safety?.allow
+    );
+    if (pathFindings.length) throw mcpError('E_SECRET_DETECTED', 'write refused: denied path');
     const canonicalVault = await realpath(vaultDir);
     const canonicalWiki = join(canonicalVault, 'wiki');
     const target = core.safeJoin(canonicalWiki, normalized);
@@ -595,10 +600,9 @@ export function createServer(options) {
   };
   const contentFilter = core.secretFilterEnabled(config);
   const checkWrite = (rel, content) => {
-    if (
-      core.scanPath(rel, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] }).length ||
-      (contentFilter && core.scanText(content).length)
-    )
+    const findings = core.scanPath(rel, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] });
+    if (contentFilter) findings.push(...core.scanText(content));
+    if (core.filterAllowedFindings(rel, content, findings, config.safety?.allow).length)
       throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
   };
   const parseLogNote = (logNote) => {
@@ -1632,7 +1636,10 @@ export function createServer(options) {
             typeof targetPage.frontmatter.title === 'string'
               ? targetPage.frontmatter.title
               : rel.split('/').at(-1).replace(/\.md$/, '');
-          if (contentFilter && core.scanText(title).length)
+          if (
+            contentFilter &&
+            core.filterAllowedFindings(`wiki/${normalized}`, title, core.scanText(title), config.safety?.allow).length
+          )
             throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
           links.push(`- [${wiki.escapeMarkdownLinkText(title)}](${posix.relative(posix.dirname(normalized), rel)})`);
         }
