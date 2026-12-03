@@ -151,8 +151,9 @@ test('all write tools: success, invalid operations, log and refreshed retrieval'
   fail(await call(c, 'wiki_write_page', { path: '../escape.md', content: body }), 'E_PATH_ESCAPE');
   const pageSha = ok(await call(c, 'wiki_read_page', { path: p })).sha256;
   assert.equal(
-    ok(await call(c, 'wiki_update_page', { path: p, patch: { append: '\nUpdated evidence.' }, expectedSha256: pageSha }))
-      .updated,
+    ok(
+      await call(c, 'wiki_update_page', { path: p, patch: { append: '\nUpdated evidence.' }, expectedSha256: pageSha })
+    ).updated,
     true
   );
   const afterSha = ok(await call(c, 'wiki_read_page', { path: p })).sha256;

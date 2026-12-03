@@ -603,7 +603,8 @@ export function createServer(options) {
   };
   const parseLogNote = (logNote) => {
     if (logNote === undefined) return undefined;
-    if (!core.validLogNote(logNote)) throw mcpError('E_INVALID_INPUT', 'logNote must be one line of 1 to 300 characters.');
+    if (!core.validLogNote(logNote))
+      throw mcpError('E_INVALID_INPUT', 'logNote must be one line of 1 to 300 characters.');
     const note = logNote.trim();
     checkWrite('wiki/log.md', note);
     return note;
