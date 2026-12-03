@@ -106,6 +106,7 @@ export async function listPages(vaultDir) {
   return result.sort();
 }
 
+// eslint-disable-next-line no-control-regex -- a log note must stay on one line
 const LOG_NOTE_CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
 export function validLogNote(note) {
