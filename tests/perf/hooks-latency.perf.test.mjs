@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { runHook } from '../../packages/hooks/src/index.mjs';
+import { FRAME_LINE, runHook } from '../../packages/hooks/src/index.mjs';
 import { defaultConfig, SEMANTIC_DEFAULTS } from '../../packages/core/src/config/index.mjs';
 import { resolvePaths, vaultId } from '../../packages/core/src/paths/index.mjs';
 import { createSearcher } from '../../packages/core/src/retrieval/index.mjs';
@@ -350,7 +350,7 @@ test('BA-16: a very large section is bounded and answered quickly', async (t) =>
   const started = Date.now();
   const context = await ba16Ask(f, 'zebrafish', 'huge');
   assert.ok(Date.now() - started < 4700);
-  assert.match(context, /^Huge \(huge\.md\)\n# Huge\nzebrafish/u);
+  assert.ok(context.startsWith(`${FRAME_LINE}\n\nHuge (huge.md)\n# Huge\nzebrafish`), context);
   assert.ok(
     JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: context } }).length <=
       4002

@@ -13,6 +13,7 @@ import {
   tightenPath,
   lintPolicyReferences,
   parseFrontmatter,
+  filterAllowedFindings,
   readStandard,
   refreshVaultPolicy,
   scanText,
@@ -402,7 +403,7 @@ export async function planStandardMigration({ cfg, paths, env, force = false, pr
     const source = join(base, 'wiki', rel);
     const guarded = secretFilterEnabled(cfg);
     const text = cheap && !guarded ? '' : (await readFile(source)).toString('utf8');
-    if (guarded && scanText(text).length) {
+    if (guarded && filterAllowedFindings(`wiki/${rel}`, text, scanText(text), cfg.safety?.allow).length) {
       if (!cheap) warnings.push(`wiki/${rel}: secret-like content detected; it was not moved.`);
       continue;
     }

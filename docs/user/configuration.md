@@ -36,6 +36,7 @@ When the standard is present and valid, its values override the device config fo
 | Key | Meaning |
 |---|---|
 | `keepReleases` | Installed releases kept after an update: an integer, `0` (never prune) or at least `2`. Default `2`. The current release, the rollback target and releases used by running MCP servers are always kept. |
+| `capture` | What BrainAtlas tells connected agents about saving to the knowledge base: `ask` (default) or `auto`. Optional; an absent key means `ask`. |
 | `writes.requireExpectedSha` | Refuse to overwrite or update an existing Wiki page without `expectedSha256`. Default `true`. Set it to `false` with `brainatlas config set writes.requireExpectedSha false` to restore the old behaviour. |
 
 ## Change a setting
@@ -48,6 +49,19 @@ brainatlas config unset retrieval.exclude
 For a vault standard key the command writes the standard file and prints that the key applies to every device that uses the vault. Add `--device` to keep the old behaviour and write only the device config; the vault standard still wins at load time, so this prints a warning when the values differ.
 
 `brainatlas config get <key>` shows the effective value. With `--json` a vault standard key also reports its `source`: `standard`, `device` or `default`.
+
+## Capture mode
+
+`capture` decides what BrainAtlas tells connected agents about saving to the knowledge base. `ask` (the default) tells them to ask before saving or updating knowledge. `auto` tells them to save verified, reusable findings without asking and then report what they saved. The key is optional and does not appear in existing configuration files: an absent key means `ask`, and nothing is migrated or rewritten. Invalid values are rejected by validation.
+
+```sh
+brainatlas config set capture auto
+brainatlas config set capture ask
+```
+
+For MCP-channel agents, restart the MCP server after changing the key so the new initialize instructions are sent. For the Claude Code CLI channel, run `brainatlas agent refresh`; it rewrites the managed instruction block and skill with the selected text. The `ask` text is unchanged from earlier releases.
+
+This setting is guidance only. BrainAtlas cannot enforce it, and the user's own agent instruction files (`CLAUDE.md`, `AGENTS.md`) keep precedence in the clients. The vault policy and other adapter files are not changed by this key.
 
 ## Doctor conformance
 
@@ -66,5 +80,7 @@ For a vault standard key the command writes the standard file and prints that th
 ```
 
 `policyVersion` comes from the managed block in the vault `AGENTS.md`. `adaptersCurrent` is true when the adapter plan has no changes. `minimumMet` checks each agent's capabilities against `capabilities.minimum`; write is required only when the minimum asks for it and the device is not `readOnly`.
+
+`doctor` also returns the effective `capture` mode. When it is `auto`, the warnings include `capture is auto: agents are told to save verified findings without asking.`; `ask` adds no warning.
 
 Conformance warnings never change `ok`. They cover a missing or invalid standard, a newer standard version, device values that the standard overrides, out-of-date adapter files and agents that miss the vault minimum.

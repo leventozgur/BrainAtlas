@@ -17,6 +17,10 @@ export const CONTENT_RULES = Object.freeze([
   },
   { id: 'azure-sas-token', pattern: /\bsv=\d{4}-\d{2}-\d{2}[^\s"'<>]{0,2048}?&sig=(?!(.)\1{19})[A-Za-z0-9%+/=]{20,}/g },
   {
+    id: 'azure-ad-client-secret',
+    pattern: /(?<![A-Za-z0-9_~.-])[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.-]{31,34}(?![A-Za-z0-9_~.-])/g,
+  },
+  {
     id: 'bearer-token',
     pattern:
       /\bauthorization[ \t]*:[ \t]*bearer[ \t]+(?!(.)\1{19})(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{20,}={0,2}/gi,
@@ -77,6 +81,13 @@ export const DENY_GLOBS = Object.freeze([
   '.netrc',
   'credentials*',
   'client_secret*',
+  'kubeconfig',
+  '.kube/config',
+  '*.tfstate',
+  '*.tfstate.backup',
+  '*.kdbx',
+  '*.jks',
+  'local.settings.json',
   'secret',
   'secrets',
   'secret.md',
