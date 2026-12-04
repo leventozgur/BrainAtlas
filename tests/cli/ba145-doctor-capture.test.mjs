@@ -62,7 +62,6 @@ test('doctor reports auto and warns that agents save without asking', async (t) 
   assert.ok(doctor.warnings.includes(WARNING));
 });
 
-// BA-146: the fixture never installs a release, so doctor is expected to fail on checks.release (exit 1), not on capture.
 test('doctor --json as a subprocess reports capture ask, ok false and exit code 1 because no release is installed', async (t) => {
   const f = await fixture(t);
   f.ok('init', '--yes', '--vault', f.vault);
