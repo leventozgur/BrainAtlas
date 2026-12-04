@@ -96,3 +96,10 @@ test('update reports a missing --allowed-signers value', async (t) => {
   assert.equal(rejected.status, 1);
   assert.match(rejected.stderr, /^E_ARGUMENT: Missing value for --allowed-signers\.$/m);
 });
+
+test('update --plan uses --allowed-signers and changes nothing', async (t) => {
+  const f = await fixture(t);
+  const planned = f.run('update', '--from', archives[2], '--allowed-signers', signers, '--plan', '--json');
+  assert.equal(planned.status, 0, planned.stderr);
+  assert.equal(await readlink(f.current), `releases/${V(1)}`);
+});
