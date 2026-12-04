@@ -102,7 +102,8 @@ brainatlas update --check
 
 It prints the newest release and the commands to download, verify and install it; it changes nothing. If the
 installation is already current, say so and go to section 5. Otherwise download and verify the new release exactly as in
-section 2, then install the archive of the profile this computer uses (`brainatlas status --json` → `profile`):
+section 2, then install the archive of the profile this computer uses (`brainatlas status --json` → `profile`). The
+archive form is `brainatlas update --from ARCHIVE [--allowed-signers FILE] [--plan] | --check [--pre]`.
 
 ```sh
 brainatlas update --from "$WORK/brainatlas-<version>-<profile>.tgz" --allowed-signers "$WORK/release/allowed_signers"

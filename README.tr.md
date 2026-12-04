@@ -108,9 +108,9 @@ Semantik arama deneyseldir ve isteğe bağlıdır, yerel Ollama kullanır ve var
 | `brainatlas compact --page wiki/<sayfa>.md --plan\|--apply` | Uzun sayfanın eski tarihli bölümlerini satır kaybetmeden `wiki/archive/` altına taşır | yalnızca `--apply` |
 | `brainatlas usage [--days N]` | İçeriksiz hook metriklerini özetler | hayır |
 | `brainatlas ui [--no-open] [--json]` | Durum, ajan kanalları ve ayarlar için deneysel yerel panel (yalnızca 127.0.0.1) | yalnızca panelde apply |
-| `brainatlas update --from <archive>` | Doğrulanmış sürüm arşivinden güncelleme kurar | yalnızca kurulum |
+| `brainatlas update --from <archive> [--allowed-signers <file>]` | Doğrulanmış sürüm arşivinden güncelleme kurar | yalnızca kurulum |
 | `brainatlas update --check [--pre]` | En yeni sürümü denetler (ağ: GitHub sürüm API'si, yalnızca çalıştırıldığında) ve indirme, doğrulama ve kurulum komutlarını yazdırır | hayır |
-| `brainatlas update --check --from <archive>` | Sürüm arşivini kurmadan inceler | hayır |
+| `brainatlas update --check --from <archive> [--allowed-signers <file>]` | Sürüm arşivini kurmadan inceler | hayır |
 | `brainatlas rollback [--to VERSION]` | Önceki sürüme veya kurulu belirli bir sürüme döner | yalnızca kurulum |
 | `brainatlas module list\|add\|remove` | Kurulu modülleri listeler, ekler veya kaldırır | yalnızca `add` ve `remove` |
 | `brainatlas safety allow\|list\|revoke` | Parmak izli güvenlik izinlerini inceler ve yönetir | yalnızca `allow` ve `revoke` |

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- BA-137: `update --from` and `update --check --from` accept `--allowed-signers <file>` (it overrides `BRAINATLAS_ALLOWED_SIGNERS` and the installed `allowed_signers`), a missing file fails with `E_ARGUMENT` before anything is installed, and unknown `update` options now fail with `E_ARGUMENT` instead of being ignored. Docs and `help update` list the flag.
+
 ## 0.1.0-rc.23 — 2026-11-30
 
 Safer Wiki writes for agents, tidier backups and release folders, clearer errors.

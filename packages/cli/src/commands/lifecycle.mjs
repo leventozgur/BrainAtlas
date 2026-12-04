@@ -1207,10 +1207,25 @@ export async function uninstall({ plan, output, paths, env, dependencies }) {
 }
 
 export async function update({ args, flag, value, json, plan, output, paths, env, dependencies }) {
+  const known = ['--from', '--allowed-signers', '--plan', '--check', '--metadata-only', '--pre', '--json'];
+  for (let i = 0; i < args.length; i += 1) {
+    const argument = args[i];
+    if (!argument.startsWith('--')) continue;
+    if (!known.includes(argument)) throw error('E_ARGUMENT', `Unknown option ${argument} for update.`);
+    if (argument === '--from' || argument === '--allowed-signers') i += 1;
+  }
+  const signerFlag = value('--allowed-signers');
+  const signer = releaseSigner(paths, env, signerFlag);
+  if (signerFlag)
+    try {
+      await readFile(signer);
+    } catch {
+      throw error('E_ARGUMENT', 'allowed-signers file not found.');
+    }
   if (flag('--check') || flag('--metadata-only')) {
     const archivePath = value('--from');
     if (archivePath) {
-      const { manifest } = await inspectReleaseArchive(resolve(archivePath), releaseSigner(paths, env));
+      const { manifest } = await inspectReleaseArchive(resolve(archivePath), signer);
       const current = await readCurrent(paths);
       const currentVersion = current?.slice('releases/'.length) ?? null;
       const order = currentVersion === null ? 1 : compareVersions(manifest.version, currentVersion);
@@ -1291,7 +1306,6 @@ export async function update({ args, flag, value, json, plan, output, paths, env
   }
   if (flag('--from')) {
     const archive = resolve(value('--from'));
-    const signer = releaseSigner(paths, env);
     const { manifest } = await inspectReleaseArchive(archive, signer);
     const target = releaseLink(manifest.version);
     const previous = await readCurrent(paths);
