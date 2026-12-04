@@ -38,8 +38,8 @@ Replace `<v>` with the actual version. Run `brainatlas doctor` to check installa
 ## Manage releases
 
 - Check for the newest release: `brainatlas update --check`. It sends one request to the GitHub releases API (`https://api.github.com/repos/leventozgur/BrainAtlas/releases`) only when you run it, and prints the commands to download, verify and install that release. It downloads and installs nothing. `--pre` also considers pre-releases; a pre-release installation considers them automatically. Before trusting the archive's `release/allowed_signers`, check that the maintainer key fingerprint is `SHA256:PPcml0QiRHQJrtPnqWMXF77PgJhPT27GOHboOMJCw40`. Set `BRAINATLAS_OFFLINE=1` to opt out of the request.
-- Update from a verified archive: `brainatlas update --from <archive>`.
-- Check an archive: `brainatlas update --check --from <archive>`.
+- Update from a verified archive: `brainatlas update --from <archive> [--allowed-signers <file>]`.
+- Check an archive: `brainatlas update --check --from <archive> [--allowed-signers <file>]`.
 - Old releases are pruned after each successful update. The newest `keepReleases` releases (default 2, by install time) are kept, plus the current release, the rollback target and any release a running MCP server still uses; `brainatlas update --from <archive> --plan` lists what would be pruned and the update result lists `prunedReleases` and `keptInUse`. Set `brainatlas config set keepReleases 0` to never prune (any other value must be at least 2). A folder that cannot be removed is reported as a warning and never fails the update; `doctor` warns with `release-accumulation` when more than `keepReleases` + 1 folders are installed.
 - Roll back to the prior release: `brainatlas rollback`; choose a specific installed version with `brainatlas rollback --to <version>`. A pruned version is no longer installed and `--to` it fails with `E_RELEASE_MISSING`.
 - Preview supported operations with `--plan`.

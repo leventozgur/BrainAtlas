@@ -108,9 +108,9 @@ Experimental in 0.1.0: semantic retrieval, Git/folder/Dropbox sync, the local pa
 | `brainatlas compact --page wiki/<page>.md --plan\|--apply` | Move older dated sections of a long page into `wiki/archive/` without losing lines | `--apply` only |
 | `brainatlas usage [--days N]` | Summarize content-free hook metrics | no |
 | `brainatlas ui [--no-open] [--json]` | Experimental local panel for status, agent channels and settings (127.0.0.1 only) | panel apply only |
-| `brainatlas update --from <archive>` | Install an update from a verified release archive | installation only |
+| `brainatlas update --from <archive> [--allowed-signers <file>]` | Install an update from a verified release archive | installation only |
 | `brainatlas update --check [--pre]` | Check for the newest release (network: GitHub releases API, only when run) and print the download, verify and install commands | no |
-| `brainatlas update --check --from <archive>` | Inspect a release archive without installing it | no |
+| `brainatlas update --check --from <archive> [--allowed-signers <file>]` | Inspect a release archive without installing it | no |
 | `brainatlas rollback [--to VERSION]` | Switch to the prior release, or to an installed version | installation only |
 | `brainatlas module list\|add\|remove` | List, add, or remove installed modules | `add` and `remove` only |
 | `brainatlas safety allow\|list\|revoke` | Review and manage fingerprinted safety allowances | `allow` and `revoke` only |

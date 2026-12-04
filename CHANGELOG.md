@@ -4,6 +4,7 @@
 
 Security round after three independent reviews (no version bump; release is a separate decision).
 
+- BA-137: `update --from` and `update --check --from` accept `--allowed-signers <file>` (it overrides `BRAINATLAS_ALLOWED_SIGNERS` and the installed `allowed_signers`), a missing file fails with `E_ARGUMENT` before anything is installed, and unknown `update` options now fail with `E_ARGUMENT` instead of being ignored. Docs and `help update` list the flag.
 - BA-138: `safety.allow` fingerprints are honoured by every write path (MCP writes and plan writes, sync engine, standard migrate), not only the CLI wiki write.
 - BA-139: retrieved context injected by hooks and MCP output is framed as untrusted reference data.
 - BA-140: secret filter gaps closed (more key shapes) and extra default deny globs added.

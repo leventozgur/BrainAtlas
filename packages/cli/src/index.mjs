@@ -58,7 +58,7 @@ const helpUsages = Object.freeze({
   agent:
     'brainatlas agent list [--json] | agent add <agent> [--channel mcp|cli] [--plan] | agent remove <agent> [--plan] | agent set <agent> --channel mcp|cli [--plan] | agent refresh [<agent>] [--plan] [--safe] [--force]',
   uninstall: 'brainatlas uninstall [--plan]',
-  update: 'brainatlas update --from ARCHIVE [--plan] | --check [--pre]',
+  update: 'brainatlas update --from ARCHIVE [--allowed-signers FILE] [--plan] | --check [--pre]',
   rollback: 'brainatlas rollback [--to VERSION] [--plan]',
   recover: 'brainatlas recover [--plan]',
   eval: 'brainatlas eval [--cases FILE] [--corpus DIR]',

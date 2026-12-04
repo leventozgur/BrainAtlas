@@ -71,7 +71,8 @@ export function validateReleaseLink(target, allowNull = true) {
     throw error('E_JOURNAL_INVALID', 'Update journal is invalid.');
   return target;
 }
-export function releaseSigner(paths, env) {
+export function releaseSigner(paths, env, override) {
+  if (override) return resolve(override);
   return env.BRAINATLAS_ALLOWED_SIGNERS || join(paths.currentDir, 'release', 'allowed_signers');
 }
 
