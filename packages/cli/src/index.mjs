@@ -47,7 +47,7 @@ const helpDescriptions = Object.freeze({
   help: 'Show built-in and active module commands.',
 });
 const helpUsages = Object.freeze({
-  init: 'brainatlas init [--yes] [--vault PATH] [--profile lite|full] [--agents claude-code,copilot-vscode,kiro,codex,gemini-cli] [--channel mcp|cli|<agent>=<mcp|cli>,...] [--plan] [--json]',
+  init: 'brainatlas init [--yes] [--vault PATH] [--profile lite|full] [--agents claude-code,copilot-vscode,kiro,codex,gemini-cli] [--channel mcp|cli|<agent>=<mcp|cli>,...] [--capture ask|auto] [--plan] [--json]',
   install: 'brainatlas install [--finalize]',
   status: 'brainatlas status [--summary] [--json]',
   doctor: 'brainatlas doctor [--json]',

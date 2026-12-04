@@ -89,7 +89,9 @@ function textResult(value) {
 }
 function asText(error, onUnexpected) {
   if (error?.code === 'E_SECRET_DETECTED')
-    return 'E_SECRET_DETECTED: write refused because secret-like content was detected.';
+    return error.message.startsWith('write refused because secret-like content was detected (')
+      ? `E_SECRET_DETECTED: ${error.message}`
+      : 'E_SECRET_DETECTED: write refused because secret-like content was detected.';
   if (error?.code === 'E_PATH_ESCAPE' && error.message === 'Path is outside planning/.')
     return 'E_PATH_ESCAPE: Path is outside planning/.';
   if (error?.code === 'E_PATH_ESCAPE') return 'E_PATH_ESCAPE: path is outside the Wiki.';
@@ -105,7 +107,8 @@ function asText(error, onUnexpected) {
     return `${error.code}: ${error.message}`;
   if (error?.code === 'E_SHA_REQUIRED')
     return 'E_SHA_REQUIRED: Read the page first and pass its sha256 as expectedSha256.';
-  if (error?.code === 'E_STALE_SERVER') return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session';
+  if (error?.code === 'E_STALE_SERVER')
+    return 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session. Tell the user: "BrainAtlas was updated. Please close and reopen this agent window so saving to the vault works again."';
   if (typeof error?.code === 'string' && /^E_[A-Z_]+$/.test(error.code)) return `${error.code}: operation refused.`;
   return core.failureText(onUnexpected ? onUnexpected(error) : null);
 }
@@ -621,6 +624,33 @@ export function createServer(options) {
     if (core.filterAllowedFindings(rel, content, findings, config.safety?.allow).length)
       throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
   };
+  const freshFindings = (before, after) => {
+    const seen = new Map();
+    for (const finding of core.scanText(before)) {
+      const key = `${finding.ruleId}\u0000${before.slice(finding.start, finding.end)}`;
+      seen.set(key, (seen.get(key) ?? 0) + 1);
+    }
+    return core.scanText(after).filter((finding) => {
+      const key = `${finding.ruleId}\u0000${after.slice(finding.start, finding.end)}`;
+      const count = seen.get(key) ?? 0;
+      if (count) seen.set(key, count - 1);
+      return !count;
+    });
+  };
+  const checkPlanWrite = (rel, before, after) => {
+    if (core.scanPath(rel, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] }).length)
+      throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
+    if (!contentFilter) return;
+    const findings = freshFindings(before, after);
+    if (!findings.length) return;
+    const where = findings
+      .slice(0, 3)
+      .map((finding) => `${rel} line ${after.slice(0, finding.start).split('\n').length}: ${finding.ruleId}`);
+    throw mcpError(
+      'E_SECRET_DETECTED',
+      `write refused because secret-like content was detected (${where.join('; ')}).`
+    );
+  };
   const parseLogNote = (logNote) => {
     if (logNote === undefined) return undefined;
     if (!core.validLogNote(logNote))
@@ -1055,8 +1085,8 @@ export function createServer(options) {
           appendBacklogRow(text, backlogRow({ id, title, purpose, priority, status, slug: args.slug })),
           today()
         );
-        checkWrite(rel, content);
-        checkWrite(BACKLOG_REL, nextBacklog);
+        checkPlanWrite(rel, '', content);
+        checkPlanWrite(BACKLOG_REL, existingBacklog ?? '', nextBacklog);
         if (options.dryRun !== true) {
           await ensurePlanningDirs();
           try {
@@ -1086,11 +1116,11 @@ export function createServer(options) {
         const id = args.id ?? nextTaskId(tasks, row.id);
         if (taskIds(text).includes(id)) throw mcpError('E_CONFLICT', `Task ${id} already exists.`);
         const content = appendTask(text, `- [${status}] ${id} · ${title} (${today()})`);
-        checkWrite(rel, content);
+        checkPlanWrite(rel, text, content);
         const backlog = await readBacklog(false);
         const nextBacklog = backlog === null ? null : setUpdatedLine(backlog, today());
         const writeBacklog = nextBacklog !== null && nextBacklog !== backlog;
-        if (writeBacklog) checkWrite(BACKLOG_REL, nextBacklog);
+        if (writeBacklog) checkPlanWrite(BACKLOG_REL, backlog, nextBacklog);
         if (options.dryRun !== true) {
           const backlogTarget = writeBacklog ? (await planningTarget(BACKLOG_REL)).target : null;
           try {
@@ -1124,7 +1154,7 @@ export function createServer(options) {
           throw mcpError('E_NOT_FOUND', `Task ${args.task} is not in ${rel}.`);
         content = setTaskStatus(text, args.task, status);
       } else content = setProjectStatus(text, status);
-      checkWrite(rel, content);
+      checkPlanWrite(rel, text, content);
       const backlog = await readBacklog(false);
       let nextBacklog = backlog;
       if (backlog !== null) {
@@ -1132,7 +1162,7 @@ export function createServer(options) {
         if (!withTask) nextBacklog = setBacklogStatus(nextBacklog, row.id, status);
       }
       const writeBacklog = nextBacklog !== null && nextBacklog !== backlog;
-      if (writeBacklog) checkWrite(BACKLOG_REL, nextBacklog);
+      if (writeBacklog) checkPlanWrite(BACKLOG_REL, backlog, nextBacklog);
       if (options.dryRun !== true) {
         const backlogTarget = writeBacklog ? (await planningTarget(BACKLOG_REL)).target : null;
         try {

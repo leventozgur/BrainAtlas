@@ -105,6 +105,26 @@ test('pending receipt count appears only when the queue exists; a blank recap is
   assert.equal(await buildRecap({ vaultPath: emptyQueue.vault, stateDir: emptyQueue.state, now: NOW }), '');
 });
 
+test('session-start reminds the capture rule when the vault is empty', async (t) => {
+  const f = await vaultFixture(t);
+  const ask =
+    'BrainAtlas capture: when a task produces a verified, durable, reusable finding (a decision, fix, convention or how a tool behaves), end your reply by offering to save it to BrainAtlas in one short question, and save it only if the user agrees.';
+  const auto =
+    'BrainAtlas capture: when a task produces a verified, durable, reusable finding (a decision, fix, convention or how a tool behaves), save it to BrainAtlas at the end of the task and tell the user in one line what you saved.';
+  const context = JSON.parse((await start(f.config, 'claude', 'session-start')).stdout).hookSpecificOutput
+    .additionalContext;
+  assert.equal(context, `BrainAtlas vault is empty. ${ask}`);
+  assert.equal(
+    JSON.parse((await start({ ...f.config, capture: 'auto' }, 'claude', 'session-start')).stdout).hookSpecificOutput
+      .additionalContext,
+    `BrainAtlas vault is empty. ${auto}`
+  );
+  const manual = { ...f.config, hooks: { mode: 'manual', deadlineMs: 4700 } };
+  assert.equal((await start(manual, 'claude', 'session-start')).stdout, '{}');
+  const readOnly = { ...f.config, readOnly: true };
+  assert.equal((await start(readOnly, 'claude', 'session-start')).stdout, '{}');
+});
+
 test('session-start output: empty envelopes, manual mode, handoff precedence and gemini source gate', async (t) => {
   const f = await vaultFixture(t, {
     pages: { 'wiki/entities/a.md': '# Alpha\n' },

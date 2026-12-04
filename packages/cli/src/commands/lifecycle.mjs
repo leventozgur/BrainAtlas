@@ -23,6 +23,7 @@ import {
   lintPolicyReferences,
   loadConfig,
   readStandard,
+  recordUnexpected,
   refreshVaultPolicy,
   SECRET_FILTER_OFF_WARNING,
   secretFilterEnabled,
@@ -420,6 +421,22 @@ async function pruneReleases(paths, { keep, current, previous, incoming = 0, dry
   }
   return result;
 }
+function releaseInUse(paths, version) {
+  return scanServers(paths.stateDir).live.some((entry) => !entry.release || entry.release === version);
+}
+async function removeReleaseDirectory(paths, version) {
+  try {
+    const target = join(paths.releasesDir, version);
+    const stat = await lstat(target);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) return false;
+    if ((await realpath(target)) !== join(await realpath(paths.releasesDir), version)) return false;
+    await rm(target, { recursive: true, force: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const HOOK_CLIENTS = Object.freeze({
   'claude-code': 'claude',
   codex: 'codex',
@@ -491,7 +508,15 @@ export async function orphanStateDirs(paths, vaultPath) {
     .sort();
 }
 
-export async function doctorResult(paths, env, now = new Date()) {
+async function testDelay(env, name) {
+  const raw = env?.[name];
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) return;
+  const duration = Number(raw);
+  if (Number.isSafeInteger(duration)) await new Promise((done) => setTimeout(done, duration));
+}
+
+export async function doctorResult(paths, env, now = new Date(), { healthOnly = false } = {}) {
+  if (healthOnly) await testDelay(env, 'BRAINATLAS_TEST_DOCTOR_HEALTH_DELAY_MS');
   let cfg;
   let configOk;
   try {
@@ -508,6 +533,32 @@ export async function doctorResult(paths, env, now = new Date()) {
   } catch {
     checks.release = false;
   }
+  if (healthOnly) {
+    const capabilities = {};
+    if (cfg.agents?.length) {
+      for (const agent of cfg.agents) {
+        const health = await adapterHealth({ agent, cfg, paths, env });
+        if (health.warning) {
+          capabilities[agent] =
+            health.warning === `Adapter ${agent} is unavailable.` ? null : defaultCapabilities(cfg, agent);
+        } else {
+          if (checks.release) checks[`adapter:${agent}`] = health.ok;
+          capabilities[agent] = health.capabilities ?? defaultCapabilities(cfg, agent);
+        }
+      }
+    }
+    if (env.BRAINATLAS_TEST_DOCTOR_FAIL === '1') checks.injected = false;
+    return {
+      mode: 'health',
+      ok: Object.values(checks).every(Boolean),
+      checks,
+      profile: cfg.profile,
+      modules: cfg.modules,
+      capabilities,
+      warnings: [],
+    };
+  }
+  await testDelay(env, 'BRAINATLAS_TEST_DOCTOR_SCAN_DELAY_MS');
   const warnings = [];
   const standardState = cfg.vault?.path ? await readStandard(cfg.vault.path) : { standard: null, errors: [] };
   const standard = standardState.standard;
@@ -785,18 +836,41 @@ async function removeAdapters(cfg, paths, env) {
   }
   return warnings;
 }
+function updateHealthTimeout(env) {
+  const raw = env?.BRAINATLAS_UPDATE_HEALTH_TIMEOUT_MS;
+  if (typeof raw === 'string' && /^[1-9]\d*$/.test(raw)) {
+    const value = Number(raw);
+    if (Number.isSafeInteger(value)) return value;
+  }
+  return 60000;
+}
+
+/** @param {{ error?: any, signal?: any, status?: any, stdout?: any }} result */
+export function classifyHealthCheck({ error, signal, status, stdout }) {
+  if (error?.code === 'ETIMEDOUT' || signal) return { ok: false, checks: { doctor: false }, reason: 'timeout' };
+  let report = null;
+  if (!error) {
+    try {
+      report = JSON.parse(stdout || '');
+    } catch {
+      report = null;
+    }
+  }
+  if (!report || typeof report.ok !== 'boolean') return { ok: false, checks: { doctor: false }, reason: 'unreadable' };
+  const checks = report.checks && typeof report.checks === 'object' ? report.checks : {};
+  if (status !== 0) return { ok: false, checks, reason: report.ok ? `exit:${status}` : 'checks' };
+  return report.ok ? { ok: true, checks, reason: null } : { ok: false, checks, reason: 'checks' };
+}
+
 function checkCurrentRelease(paths, env) {
   const cli = join(paths.currentDir, 'packages', 'cli', 'bin', 'brainatlas.mjs');
-  const result = spawnSync(process.execPath, [cli, 'doctor', '--json'], { env, encoding: 'utf8', timeout: 15000 });
-  let report;
-  try {
-    report = JSON.parse(result.stdout || '');
-  } catch {
-    report = null;
-  }
-  if (!report || typeof report.ok !== 'boolean') return { ok: false, checks: { doctor: false } };
-  if (result.error || result.status !== 0) report.ok = false;
-  return report;
+  return classifyHealthCheck(
+    spawnSync(process.execPath, [cli, 'doctor', '--json', '--health-only'], {
+      env,
+      encoding: 'utf8',
+      timeout: updateHealthTimeout(env),
+    })
+  );
 }
 
 function refreshAdapters(paths, env) {
@@ -828,6 +902,33 @@ function refreshAdapters(paths, env) {
     };
   } catch {
     return failed('Agent refresh could not run.');
+  }
+}
+
+function safeMigrate(paths, env) {
+  const failed = (message) => ({ tightened: 0, error: message });
+  try {
+    const cli = join(paths.currentDir, 'packages', 'cli', 'bin', 'brainatlas.mjs');
+    const result = spawnSync(process.execPath, [cli, 'standard', 'migrate', '--safe', '--json'], {
+      env,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    if (result.error) {
+      const code = /** @type {{code?: string}} */ (result.error).code;
+      return failed(`Safe migrate could not run (${code ?? 'error'}).`);
+    }
+    if (result.status !== 0) return failed(`Safe migrate exited with status ${result.status}.`);
+    let report;
+    try {
+      report = JSON.parse(result.stdout || '');
+    } catch {
+      return failed('Safe migrate returned invalid JSON.');
+    }
+    if (!report || !Number.isInteger(report.tightened)) return failed('Safe migrate returned invalid JSON.');
+    return { tightened: report.tightened };
+  } catch {
+    return failed('Safe migrate could not run.');
   }
 }
 
@@ -1017,7 +1118,8 @@ export async function summaryInputs({ paths, env }) {
 }
 
 export async function status({ command, flag, json, output, paths, env }) {
-  const result = await doctorResult(paths, env);
+  const healthOnly = command === 'doctor' && Boolean(flag?.('--health-only'));
+  const result = await doctorResult(paths, env, new Date(), { healthOnly });
   const current = await readCurrent(paths);
   if (command === 'status') {
     const cfg = await loadConfig({ paths, env }).catch(() => null);
@@ -1197,8 +1299,30 @@ export async function update({ args, flag, value, json, plan, output, paths, env
     const { manifest } = await inspectReleaseArchive(archive, signer);
     const target = releaseLink(manifest.version);
     const previous = await readCurrent(paths);
-    if (await exists(join(paths.releasesDir, manifest.version)))
-      throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
+    let replacesOrphan = false;
+    if (await exists(join(paths.releasesDir, manifest.version))) {
+      if (target === previous) throw error('E_RELEASE_EXISTS', 'Release version is already installed (current).');
+      if (target === (await readPrevious(paths)))
+        throw error('E_RELEASE_EXISTS', 'Release version is already installed (rollback target).');
+      if (releaseInUse(paths, manifest.version))
+        throw error(
+          'E_RELEASE_EXISTS',
+          'Release version is already installed (in use by a running agent; restart your agents and update again).'
+        );
+      const existing = join(paths.releasesDir, manifest.version);
+      let orphan;
+      try {
+        const stat = await lstat(existing);
+        orphan =
+          stat.isDirectory() &&
+          !stat.isSymbolicLink() &&
+          (await realpath(existing)) === join(await realpath(paths.releasesDir), manifest.version);
+      } catch {
+        orphan = false;
+      }
+      if (!orphan) throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
+      replacesOrphan = true;
+    }
     const staging = `releases/.staging-${process.pid}-${Date.now()}`;
     const keep = keepReleasesOf(await loadConfig({ paths, env }).catch(() => null));
     if (plan) {
@@ -1215,10 +1339,14 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         target,
         prunedReleases: pruning.prunedReleases,
         keptInUse: pruning.keptInUse,
+        safeMigrate: true,
+        ...(replacesOrphan ? { replacesOrphan: true } : {}),
         ...(planWarnings.length ? { warnings: planWarnings } : {}),
       });
       return;
     }
+    if (replacesOrphan && !(await removeReleaseDirectory(paths, manifest.version)))
+      throw error('E_RELEASE_EXISTS', 'Release version is already installed.');
     const state = {
       schemaVersion: 1,
       kind: 'update',
@@ -1245,15 +1373,48 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       const health = checkCurrentRelease(paths, env);
       if (!health.ok) {
         await switchCurrent(paths, previous);
+        const inUse = releaseInUse(paths, manifest.version);
+        const removed = !inUse && (await removeReleaseDirectory(paths, manifest.version));
         state.phase = 'rolled-back';
         await writeJsonFile(journalPath(paths), state, paths, env);
         await clearJournal(paths);
-        throw error('E_DOCTOR_FAILED', 'New release failed its health check; previous release restored.');
+        const failed = Object.entries(health.checks ?? {})
+          .filter(([, ok]) => !ok)
+          .map(([name]) => name);
+        const reason = health.reason ?? 'checks';
+        const detail =
+          reason === 'timeout'
+            ? `health check timed out after ${updateHealthTimeout(env) / 1000}s`
+            : reason === 'unreadable'
+              ? 'doctor output unreadable'
+              : reason.startsWith('exit:')
+                ? `doctor exited with code ${reason.slice('exit:'.length)}`
+                : `failed: ${failed.length ? failed.join(', ') : 'doctor'}`;
+        const cleanup = inUse
+          ? `releases/${manifest.version} is in use by a running agent and was kept; restart your agents and run the same update again.`
+          : removed
+            ? `releases/${manifest.version} removed.`
+            : `releases/${manifest.version} could not be removed; remove it manually.`;
+        const failure = error(
+          'E_DOCTOR_FAILED',
+          `New release failed its health check (${detail}); previous release restored and ${cleanup} Run \`brainatlas doctor\` for details, then run the same update again.`
+        );
+        try {
+          recordUnexpected(failure, {
+            surface: 'cli',
+            operation: `update-health:${reason.startsWith('exit:') ? 'exit' : reason}`,
+            stateDir: paths.stateDir,
+            env,
+          });
+          // eslint-disable-next-line no-empty
+        } catch {}
+        throw failure;
       }
       await savePrevious(paths, previous, env);
       state.phase = 'complete';
       await writeJsonFile(journalPath(paths), state, paths, env);
       const adapters = refreshAdapters(paths, env);
+      const migrated = safeMigrate(paths, env);
       await clearJournal(paths);
       pruneServers(paths.stateDir);
       const pruning = await pruneReleases(paths, { keep, current: target, previous }).catch(() => ({
@@ -1262,13 +1423,23 @@ export async function update({ args, flag, value, json, plan, output, paths, env
         warnings: ['release-prune: releases could not be pruned.'],
       }));
       const stale = staleServerFinding(paths.stateDir, manifest.version);
-      const warnings = [...pruning.warnings, ...(stale ? [formatStaleServers(stale, manifest.version)] : [])];
+      const warnings = [
+        ...(replacesOrphan
+          ? [`release-orphan-replaced: releases/${manifest.version} from an earlier failed update was replaced.`]
+          : []),
+        ...pruning.warnings,
+        ...(migrated.error
+          ? ['safe-migrate: permissions were not tightened; run brainatlas standard migrate --safe.']
+          : []),
+        ...(stale ? [formatStaleServers(stale, manifest.version)] : []),
+      ];
       output({
         action: 'update',
         version: manifest.version,
         profile: manifest.profile,
         doctor: health,
         adapters,
+        migrated,
         prunedReleases: pruning.prunedReleases,
         keptInUse: pruning.keptInUse,
         ...(stale ? { staleServers: [stale] } : {}),
@@ -1277,11 +1448,13 @@ export async function update({ args, flag, value, json, plan, output, paths, env
       return;
     } catch (cause) {
       const currentJournal = await readJournal(paths).catch(() => null);
-      if (currentJournal?.phase === 'extracting' || currentJournal?.phase === 'prepared') {
+      if (currentJournal?.phase === 'extracting') {
         await rm(join(paths.dataDir, staging), { recursive: true, force: true });
         await clearJournal(paths);
-      } else if (currentJournal?.phase === 'switching') {
-        await switchCurrent(paths, previous);
+      } else if (currentJournal?.phase === 'prepared' || currentJournal?.phase === 'switching') {
+        if (currentJournal.phase === 'switching') await switchCurrent(paths, previous);
+        if ((await readCurrent(paths).catch(() => null)) === previous && !releaseInUse(paths, manifest.version))
+          await removeReleaseDirectory(paths, manifest.version);
         await clearJournal(paths);
       }
       throw cause;

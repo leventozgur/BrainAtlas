@@ -24,6 +24,18 @@ Semantic retrieval additionally needs a local Ollama installation.
 
 ## Install (Quickstart)
 
+### With your AI agent (recommended)
+
+Open Claude Code, Codex, Copilot Chat in VS Code, Gemini CLI or Kiro and paste this message:
+
+```text
+Read https://raw.githubusercontent.com/leventozgur/BrainAtlas/main/docs/agent-install.md and follow it to
+install BrainAtlas on this computer, or update it if it is already installed. Verify the release signature,
+ask me before every choice and before applying changes, and report each step.
+```
+
+The agent checks Node.js, downloads the release, verifies its signature and checksums, asks you for the vault folder, profile, agents and channel, shows the planned agent configuration changes before applying them, and runs `brainatlas doctor`. Use the same message later to update. Afterwards quit and reopen your agent sessions and accept their trust prompts. The agent instructions are in [docs/agent-install.md](docs/agent-install.md); read them first if you want to know exactly what the agent will run.
+
 ### Online
 
 Releases are published on GitHub Releases: https://github.com/leventozgur/BrainAtlas/releases. Download `brainatlas-0.1.0-distribution.tar.gz` from a release, extract it into an empty folder, and run the installer from that folder. The distribution contains `brainatlas-0.1.0-lite.tgz`, `brainatlas-0.1.0-full.tgz`, `install.sh`, `release/`, `SHA256SUMS`, and `SHA256SUMS.sig`. The maintainer signing key fingerprint is `SHA256:PPcml0QiRHQJrtPnqWMXF77PgJhPT27GOHboOMJCw40`; compare it with `release/allowed_signers` before installing.
@@ -146,6 +158,7 @@ BrainAtlas does not publish feature comparisons with other tools because their f
 
 ## User guides
 
+- [Install or update with an AI agent](docs/agent-install.md)
 - [Install and verify releases](docs/user/install.md)
 - [Agent integrations and trust review](docs/user/agents.md)
 - [Retrieval behavior and measured quality](docs/user/retrieval.md)

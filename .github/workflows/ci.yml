@@ -1,6 +1,9 @@
 name: CI
 on:
+  # Branch pushes with an open PR already run via pull_request; running both doubled the macOS queue and caused 30 min timeouts.
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
 jobs:
   test:
@@ -8,9 +11,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-        node: [20, 22, 24]
+      # Pull requests run the full Ubuntu matrix and macOS on Node 22 only; main and tags run every combination.
+      # GitHub macOS arm64 capacity is scarce, and four macOS jobs per PR were cancelled unscheduled.
+      matrix: ${{ fromJSON(github.event_name == 'pull_request' && '{"os":["ubuntu-latest"],"node":[20,22,24],"include":[{"os":"macos-latest","node":22}]}' || '{"os":["macos-latest","ubuntu-latest"],"node":[20,22,24]}') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

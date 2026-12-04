@@ -19,6 +19,14 @@ const queryExplicit = /(?:^|[_.-])(?:password|passwd|passphrase|pwd|secret|\u015
 const queryGeneric = /(?:^|[_.-])(?:token|api[_.-]?key|access[_.-]?key|credential|private[_.-]?key)$/i;
 const safeKey =
   /(?:^|[_ .-])(?:max|min|input|output|total|prompt|completion)[_ .-]?tokens?$|tokens?[_ .-]?(?:limit|count|budget|usage|max)$/i;
+const literalValue = /^(?:true|false|null|none|yes|no|on|off|undefined)$/i;
+function trimValue(raw) {
+  const value = raw.replace(/^[`'"]+|[`'"]+$/g, '');
+  return [value, raw.length - raw.replace(/^[`'"]+/, '').length];
+}
+function ignorableValue(value) {
+  return !value || !/[\p{L}\p{N}]/u.test(value) || literalValue.test(value);
+}
 function highEntropy(value) {
   if (value.length < 16 || !/[a-z]/i.test(value) || !/[0-9]/.test(value)) return false;
   const counts = new Map();
@@ -59,17 +67,23 @@ export function scanText(text, options = {}) {
     const before = match.index > 0 ? text[match.index - 1] : '';
     if (before && '?&;#'.includes(before)) continue;
     const key = foldKey(match[1]),
-      value = match[2] ?? match[3] ?? match[4];
-    if ((!secretKey.test(key) && !passKey.test(key)) || safeKey.test(key) || !value || placeholder.test(value))
+      raw = match[2] ?? match[3] ?? match[4],
+      [value, lead] = trimValue(raw);
+    if (
+      (!secretKey.test(key) && !passKey.test(key)) ||
+      safeKey.test(key) ||
+      ignorableValue(value) ||
+      placeholder.test(value)
+    )
       continue;
     if (passKey.test(key) && !secretKey.test(key)) {
       if (value.length < 8 || !/[a-z]/i.test(value) || !/[0-9]/.test(value)) continue;
-      const start = match.index + match[0].lastIndexOf(value);
+      const start = match.index + match[0].lastIndexOf(raw) + lead;
       add('secret-assignment', start, start + value.length);
       continue;
     }
     if (!explicitKey.test(key) && !highEntropy(value)) continue;
-    const start = match.index + match[0].lastIndexOf(value);
+    const start = match.index + match[0].lastIndexOf(raw) + lead;
     add(
       /aws.*secret/i.test(key)
         ? 'aws-secret-key'
@@ -89,13 +103,13 @@ export function scanText(text, options = {}) {
   }
   for (const match of text.matchAll(queryPair)) {
     const key = foldKey(match[1]),
-      value = match[2];
-    if (safeKey.test(key) || placeholder.test(value)) continue;
+      [value, lead] = trimValue(match[2]);
+    if (safeKey.test(key) || ignorableValue(value) || placeholder.test(value)) continue;
     let ruleId;
     if (queryExplicit.test(key)) ruleId = 'secret-assignment';
     else if (queryGeneric.test(key) && highEntropy(value)) ruleId = 'high-entropy-assignment';
     else continue;
-    const start = match.index + match[0].length - value.length;
+    const start = match.index + match[0].length - match[2].length + lead;
     if (findings.some((f) => f.ruleId === ruleId && f.start === start && f.end === start + value.length)) continue;
     add(ruleId, start, start + value.length);
   }

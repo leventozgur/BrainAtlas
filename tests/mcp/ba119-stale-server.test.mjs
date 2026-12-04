@@ -82,7 +82,11 @@ test('a server older than the installed release refuses every write tool and kee
   for (const [name, args] of Object.entries(WRITE_ARGS)) {
     const result = await f.call(name, args);
     assert.equal(result.isError, true, name);
-    assert.equal(result.text, 'E_STALE_SERVER: BrainAtlas was updated; restart this agent session', name);
+    assert.equal(
+      result.text,
+      'E_STALE_SERVER: BrainAtlas was updated; restart this agent session. Tell the user: "BrainAtlas was updated. Please close and reopen this agent window so saving to the vault works again."',
+      name
+    );
   }
   assert.equal((await readdir(join(f.wiki, 'concepts'))).join(), 'shared.md');
   assert.equal(await readFile(join(f.wiki, 'index.md'), 'utf8'), '# Wiki Index\n');

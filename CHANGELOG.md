@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.23 — 2026-11-30
 
+Safer Wiki writes for agents, tidier backups and release folders, clearer errors.
+
+Behaviour change: overwriting or updating an existing Wiki page now needs `expectedSha256` (BA-131). Agents read the page first; `brainatlas config set writes.requireExpectedSha false` restores the old behaviour.
+
+- Docs: `docs/agent-install.md` lets an AI agent install or update BrainAtlas step by step (signature check, questions before every choice); README links it.
 - Review fixes: vault policy backups (`<vault>/.brainatlas/backups/<stamp>/`) are now created `0700`/`0600`, `doctor` and `standard migrate` report and tighten loose modes in that tree, and a backup name that already exists with different content is kept as `<name>.1`, `.2`, ... instead of being lost (identical content is not duplicated).
 - Review fixes: the CLI error handler logs to the configured (per-vault) state directory when the config is readable and never recreates a missing state directory.
 - Review fixes: `update` skips release pruning and warns `release-prune-skipped-unknown-server` (also in `update --plan`) when a running MCP server does not report its release.

@@ -452,6 +452,8 @@ async function session(t, { mode = 'normal' } = {}) {
   t.after(() => rm(root, { recursive: true, force: true }));
   const vault = join(root, 'vault');
   await mkdir(join(vault, 'wiki', 'entities'), { recursive: true });
+  await mkdir(join(vault, 'wiki', 'concepts'), { recursive: true });
+  await writeFile(join(vault, 'wiki', 'concepts', 'fixture.md'), '---\ntitle: "Fixture Page"\n---\n');
   await mkdir(join(root, 'tmp'), { recursive: true });
   const { env, paths, home } = envFor(root);
   await mkdir(home, { recursive: true });

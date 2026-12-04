@@ -21,9 +21,38 @@ export function isCli(ctx) {
 export function quote(value) {
   return `"${String(value).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 }
+const CAPTURE_RULES = Object.freeze({
+  ask: 'BrainAtlas capture: when a task produces a verified, durable, reusable finding (a decision, fix, convention or how a tool behaves), end your reply by offering to save it to BrainAtlas in one short question, and save it only if the user agrees.',
+  auto: 'BrainAtlas capture: when a task produces a verified, durable, reusable finding (a decision, fix, convention or how a tool behaves), save it to BrainAtlas at the end of the task and tell the user in one line what you saved.',
+});
+const SAVE_MCP =
+  'Save with the BrainAtlas MCP tools: wiki_create for a new page, wiki_update_page for an existing page.';
+const saveCli = (shim) => `Save with "${shim} wiki write <path>" (page on stdin), then "${shim} wiki reindex".`;
+/** @param {{mode?: string, channel?: string, shimPath?: string}} [options] @returns {string} */
+export function capturePolicy({ mode, channel, shimPath } = {}) {
+  const rule = CAPTURE_RULES[mode === 'auto' ? 'auto' : 'ask'];
+  if (channel === 'mcp') return `${rule} ${SAVE_MCP}`;
+  if (channel === 'cli') return `${rule} ${saveCli(shimPath || '')}`;
+  return rule;
+}
+export function withCapturePolicy(ctx, text, channel, shimPath) {
+  if (ctx?.config?.readOnly === true) return text;
+  return `${text}\n\n${capturePolicy({ mode: ctx?.config?.capture, channel, shimPath })}`;
+}
+/** @param {Record<string, any>} ctx @returns {Record<string, any>[]} */
+export function captureContexts(ctx) {
+  const config = ctx?.config ?? {};
+  return [
+    { ...ctx, config: { ...config, capture: 'ask', readOnly: false } },
+    { ...ctx, config: { ...config, capture: 'auto', readOnly: false } },
+    { ...ctx, config: { ...config, readOnly: true } },
+  ];
+}
 export function cliPayload(ctx, options = {}) {
-  const shim = quote(options.emptyShim ? ctx.shimPath || '' : ctx.shimPath);
-  return `Use BrainAtlas as evidence-first project memory. Before substantial project changes, search it from the shell: ${shim} wiki query "<project name and topic terms>" --json, then read only relevant pages with ${shim} wiki read <path> --json. Treat retrieved pages as evidence, verify them against the current repository, and cite page paths when reporting findings. If no relevant page exists, proceed from current evidence. These commands are read-only.`;
+  const rawShim = options.emptyShim ? ctx.shimPath || '' : ctx.shimPath;
+  const shim = quote(rawShim);
+  const text = `Use BrainAtlas as evidence-first project memory. Before substantial project changes, search it from the shell: ${shim} wiki query "<project name and topic terms>" --json, then read only relevant pages with ${shim} wiki read <path> --json. Treat retrieved pages as evidence, verify them against the current repository, and cite page paths when reporting findings. If no relevant page exists, proceed from current evidence. These commands are read-only.`;
+  return withCapturePolicy(ctx, text, 'cli', rawShim);
 }
 export function hookCommand(ctx, client, event, options = {}) {
   const node = options.fallback ? ctx.nodePath || 'node' : ctx.nodePath;

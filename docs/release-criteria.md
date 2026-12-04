@@ -13,7 +13,7 @@ Promotion is a maintainer decision. Every item below must be met by the candidat
 5. **Soak.** The last rc has been installed for at least 7 days on the maintainer's primary machine with no rollback and no data-loss report.
 6. **Documentation matches behaviour.** README and `docs/user/*` describe the shipped commands and defaults. Features still marked "experimental" in `module.json` or the docs are listed in the release notes with that label.
 7. **Accepted risks are written down.** Each skipped or `todo` test has a documented reason. These include the four index-cache content-forgery `todo` findings in `tests/acceptance/BA-02/cache-fuzz.test.mjs`, accepted in [`contracts/retrieval.md`](contracts/retrieval.md).
-8. **Repository hygiene.** Release tags are annotated or at least point at the release merge commit; merged release and experiment branches are deleted from the remote.
+8. **Repository hygiene.** A release tag is a lightweight tag (`git tag vX.Y.Z-rc.N <merge commit>`) on the release merge commit, never an annotated tag: GitHub shows "Verified" for a lightweight tag whose commit is signed (the merge commit created by GitHub is), while an unsigned annotated tag shows no verification (rc.17, rc.18, rc.22 and rc.23 did). Merged release and experiment branches are deleted from the remote.
 
 ## Experimental labels
 
