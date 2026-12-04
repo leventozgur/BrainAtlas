@@ -16,6 +16,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
+  captureMode,
   defaultConfig,
   effectiveChannel,
   ensurePrivateDir,
@@ -589,6 +590,8 @@ export async function doctorResult(paths, env, now = new Date(), { healthOnly = 
     }
   }
   if (!secretFilterEnabled(cfg)) warnings.push(SECRET_FILTER_OFF_WARNING);
+  const capture = captureMode(cfg);
+  if (capture === 'auto') warnings.push('capture is auto: agents are told to save verified findings without asking.');
   const capabilities = {};
   const adaptersCurrent = {};
   const minimumMet = {};
@@ -812,6 +815,7 @@ export async function doctorResult(paths, env, now = new Date(), { healthOnly = 
     ok: Object.values(checks).every(Boolean),
     checks,
     profile: cfg.profile,
+    capture,
     modules: cfg.modules,
     capabilities,
     conformance,

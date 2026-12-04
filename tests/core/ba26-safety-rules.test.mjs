@@ -3,9 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   scanText,
+  scanPath,
   redact,
   fingerprintSafetyFinding,
   isSafetyFindingAllowed,
+  filterAllowedFindings,
 } from '../../packages/core/src/safety/index.mjs';
 
 const ids = (text) => scanText(text).map((finding) => finding.ruleId);
@@ -151,6 +153,25 @@ test('fingerprints accept personal findings the same way as content findings', (
   const finding = scanText(text).find((f) => f.ruleId === 'tckn');
   const fingerprint = fingerprintSafetyFinding('wiki/concepts/id.md', text, finding);
   assert.equal(isSafetyFindingAllowed('wiki/concepts/id.md', text, finding, [fingerprint]), true);
+});
+
+test('filterAllowedFindings keeps only findings without an exact allow fingerprint', () => {
+  const path = 'wiki/concepts/allow.md';
+  const text = 'A note\nsecret: "S-ALLOW-core-29QaWsEdRfTg"\n';
+  const findings = scanText(text);
+  const finding = findings.find((f) => f.ruleId === 'secret-assignment');
+  assert.ok(finding);
+  const allow = [fingerprintSafetyFinding(path, text, finding)];
+  assert.equal(
+    filterAllowedFindings(path, text, findings, allow).some((f) => f.ruleId === 'secret-assignment'),
+    false
+  );
+  assert.equal(filterAllowedFindings('wiki/concepts/other.md', text, findings, allow).length, findings.length);
+  assert.equal(filterAllowedFindings(path, text, findings, undefined).length, findings.length);
+  const pathFinding = scanPath('.env')[0];
+  const pathAllow = [fingerprintSafetyFinding('.env', '', pathFinding)];
+  assert.deepEqual(filterAllowedFindings('.env', '', [pathFinding], pathAllow), []);
+  assert.deepEqual(filterAllowedFindings('.env', '', [pathFinding], []), [pathFinding]);
 });
 
 test('contact data (e-mail, TR phone) is redacted only when the output option is requested', () => {

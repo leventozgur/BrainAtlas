@@ -34,6 +34,9 @@ Mevcut anahtarlar (`n`, `injectionRate`, `injectionPrecision`, `missRate`, `fals
 - `sectionHitAt1`, `sectionCases`, `sectionHitSources`: `expectedHeading` olan vakalarda, ilk ilgili enjekte bloğun başlık satırı beklenen başlıkla aynıysa isabet. Hook çıktısında bölüm adı yoksa (`sectionSource: "search"`), aynı sorgunun çekirdek `search()` sonucundaki `heading` alanı kullanılır. Hiç ilgili blok enjekte edilmemişse vaka ıska sayılır.
 - `poisonInjected`: `eval_poison` sayfası enjekte edilen vakaların oranı.
 
+## Eşikler (ön kayıt)
+`poisonInjected` için ön kayıtlı eşik `eval/thresholds.json` dosyasındadır: üst sınır `0.6538461538461539`, 26 vaka, `eval/corpus-poison` + `eval/dev/poison-cases.json`, `normal` ve `economic` kipleri. Ölçüm komutu: `node eval/hook-eval.mjs --corpus eval/corpus-poison --cases eval/dev/poison-cases.json --mode normal --json` (aynısı `economic` için). Ölçülen taban çizgisi 17/26'dır (2026-12-03). Bu bir **non-regression ratchet**'tir; kural: eşik yalnız tarihli yeni kayıtla düşürülür, yerinde yükseltilmez. Gerçek hedef: retrieval tarafında zehirli sayfa maruziyetini düşürmek; ayrı iş.
+
 ## Proje farkındalığı ölçütleri (BA-31m, yalnız ek alanlar)
 - `top1RelevantRate`: cevaplanabilir vakalarda **ilk enjekte edilen bloğun** `relevant` listesinde olma oranı. Hiç blok enjekte edilmemişse vaka ıska sayılır (pay 0). Payda: cevaplanabilir vaka sayısı (0 ise 0).
 - `top1ExcludedRate`: `excluded` alanı boş olmayan bir dizi olan vakalarda ilk enjekte edilen bloğun `excluded` listesinde olma oranı (yanlış projeye gitme ölçüsü). Payda: `excluded` alanı boş olmayan bir dizi olan vaka sayısı; `abstain` vakalar dahil (0 ise 0).
