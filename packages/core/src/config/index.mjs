@@ -171,7 +171,6 @@ export const CONFIG_SCHEMA = {
       additionalProperties: false,
     },
     keepReleases: { type: 'integer', minimum: 0 },
-    capture: { type: 'string', enum: ['ask', 'auto'] },
     telemetry: { const: false },
     readOnly: { type: 'boolean' },
     node: { type: 'object', required: ['path'], properties: { path: { type: 'string' } }, additionalProperties: false },

@@ -37,7 +37,12 @@ async function fixture(t) {
     assert.equal(result.status, 0, result.stderr + result.stdout);
     return JSON.parse(result.stdout);
   };
-  return { home, vault, env, paths, ok };
+  const doctorProcess = () => {
+    const result = spawnSync(process.execPath, [BIN, 'doctor', '--json'], { env, encoding: 'utf8', shell: false });
+    assert.equal(result.error, undefined, 'doctor --json timed out');
+    return { status: result.status, json: JSON.parse(result.stdout) };
+  };
+  return { home, vault, env, paths, ok, doctorProcess };
 }
 
 test('doctor reports ask by default and adds no capture warning', async (t) => {
@@ -55,4 +60,29 @@ test('doctor reports auto and warns that agents save without asking', async (t) 
   const doctor = await doctorResult(f.paths, f.env, new Date());
   assert.equal(doctor.capture, 'auto');
   assert.ok(doctor.warnings.includes(WARNING));
+});
+
+// BA-146: the fixture never installs a release, so doctor is expected to fail on checks.release (exit 1), not on capture.
+test('doctor --json as a subprocess reports capture ask, ok false and exit code 1 because no release is installed', async (t) => {
+  const f = await fixture(t);
+  f.ok('init', '--yes', '--vault', f.vault);
+  const { status, json } = f.doctorProcess();
+  assert.equal(json.capture, 'ask');
+  assert.equal(json.ok, false);
+  assert.equal(status, 1);
+  assert.equal(json.checks.config, true);
+  assert.equal(json.checks.release, false);
+  assert.ok(!json.warnings.includes(WARNING));
+});
+
+test('doctor --json as a subprocess reports capture auto with the warning; the red result still comes from checks.release', async (t) => {
+  const f = await fixture(t);
+  f.ok('init', '--yes', '--vault', f.vault);
+  f.ok('config', 'set', 'capture', 'auto');
+  const { status, json } = f.doctorProcess();
+  assert.equal(json.capture, 'auto');
+  assert.equal(json.ok, false);
+  assert.equal(status, 1);
+  assert.equal(json.checks.release, false);
+  assert.ok(json.warnings.includes(WARNING));
 });

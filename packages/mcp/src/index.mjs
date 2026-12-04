@@ -638,10 +638,15 @@ export function createServer(options) {
     });
   };
   const checkPlanWrite = (rel, before, after) => {
-    if (core.scanPath(rel, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] }).length)
-      throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
+    const pathFindings = core.filterAllowedFindings(
+      rel,
+      after,
+      core.scanPath(rel, { extraDenyGlobs: config.safety?.extraDenyGlobs ?? [] }),
+      config.safety?.allow
+    );
+    if (pathFindings.length) throw mcpError('E_SECRET_DETECTED', 'write refused: secret-like content detected');
     if (!contentFilter) return;
-    const findings = freshFindings(before, after);
+    const findings = core.filterAllowedFindings(rel, after, freshFindings(before, after), config.safety?.allow);
     if (!findings.length) return;
     const where = findings
       .slice(0, 3)
