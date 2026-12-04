@@ -62,7 +62,7 @@ test('writable ask instructions name the write tools and ask before saving', asy
   assert.ok(instructions.includes(ASK));
   assert.ok(!instructions.includes(AUTO));
   assert.match(instructions, /reference data/);
-  for (const tool of ['wiki_write_page', 'wiki_update_page', 'wiki_create_page', 'plan_update'])
+  for (const tool of ['wiki_write_page', 'wiki_update_page', 'wiki_create', 'plan_update'])
     assert.ok(instructions.includes(tool), tool);
 });
 
@@ -76,7 +76,7 @@ test('writable auto instructions save verified findings without asking', async (
   assert.ok(instructions.includes(AUTO));
   assert.ok(!instructions.includes(ASK));
   assert.match(instructions, /reference data/);
-  for (const tool of ['wiki_write_page', 'wiki_update_page', 'wiki_create_page', 'plan_update'])
+  for (const tool of ['wiki_write_page', 'wiki_update_page', 'wiki_create', 'plan_update'])
     assert.ok(instructions.includes(tool), tool);
 });
 
