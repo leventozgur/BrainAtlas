@@ -22,6 +22,8 @@ export function saveConfig(cfg, options);
 export function setConfigValue(cfg, dottedKey, value);
 /** @param {Config} cfg @param {string} dottedKey @returns {Config} */
 export function unsetConfigValue(cfg, dottedKey);
+/** @param {unknown} config @returns {'ask'|'auto'} */
+export function captureMode(config);
 /** @param {unknown} obj @param {{backupDir:string,now?:Date}} options @returns {Promise<{config:Config,applied:string[],backupPath:string|null}>} */
 export function migrateConfig(obj, options);
 /** @param {{platform?:string,env:Record<string,string|undefined>}} options @returns {ResolvedPaths} */
@@ -34,7 +36,7 @@ export function vaultId(absPath);
 
 ## Input
 
-The v1 config shape is `{schemaVersion:1,profile,vault:{path},modules:string[],agents:string[],scope:'global'|'vault',retrieval:{budgetChars,abstainThreshold},hooks:{mode:'normal'|'economic'|'manual',deadlineMs},safety:{secretFilter:boolean,extraDenyGlobs:string[]},okf:{level:'warn'|'strict'},sync:{transport:string|null,options:object},writes?:{requireExpectedSha:boolean} (default true),keepReleases?:0|integer>=2 (default 2),telemetry:false,readOnly:boolean,node:{path:string}}`. Path resolution uses injected `env.HOME` and `env.XDG_*`; it never calls `os.homedir()`.
+The v1 config shape is `{schemaVersion:1,profile,vault:{path},modules:string[],agents:string[],scope:'global'|'vault',retrieval:{budgetChars,abstainThreshold},hooks:{mode:'normal'|'economic'|'manual',deadlineMs},safety:{secretFilter:boolean,extraDenyGlobs:string[]},okf:{level:'warn'|'strict'},sync:{transport:string|null,options:object},writes?:{requireExpectedSha:boolean} (default true),capture?:'ask'|'auto',keepReleases?:0|integer>=2 (default 2),telemetry:false,readOnly:boolean,node:{path:string}}`. Path resolution uses injected `env.HOME` and `env.XDG_*`; it never calls `os.homedir()`.
 
 Path mapping: macOS uses `~/Library/Application Support/BrainAtlas/{releases/<v>/,current,bin/brainatlas,config.json,state/<vault-id>/,install-manifest.json}`. Linux uses `${XDG_DATA_HOME:-~/.local/share}/brainatlas`, `${XDG_CONFIG_HOME:-~/.config}/brainatlas/config.json`, and `${XDG_STATE_HOME:-~/.local/state}/brainatlas/<vault-id>/`. `vault-id` is the first 16 hex characters of SHA-256 over the vault's absolute path.
 
@@ -82,3 +84,9 @@ Version 1 accepts an optional `semantic` object. Defaults are `enabled:false`, `
 ## Optional maintenance synthesis
 
 Version 1 accepts an optional `maintain.synthesis` object for the current-state proposal step of `brainatlas maintain --weekly`. All keys are optional and have defaults: `mode` is `off` (also `shadow` or `on`), `command` is `[]` (the argv of the external model command, for example `["claude","-p","--model","claude-haiku-5-5"]`), `pagesPerWeek` is 1 (integer 1..3), `maxInputChars` is 60000 (integer 1000..200000), `maxCallsPerWeek` is 3 (integer 1..10), `maxUsdPerWeek` is 0.5 (number 0..20), `usdPer1kTokens` is 0.005 (number 0..1) and `timeoutMs` is 180000 (integer 10000..600000). `maintain` and `maintain.synthesis` reject unknown keys. An existing configuration without `maintain` stays valid and behaves as `mode: off`; `defaultConfig` does not write the object, so `brainatlas config set maintain.synthesis.mode shadow` (or `config set maintain.synthesis.command '["opencode","run","-m","opencode-go/deepseek-v4.1-flash"]'`) creates it on demand. Values outside these ranges or of the wrong type fail with `E_CONFIG_INVALID`; an unknown dotted key fails with `E_CONFIG_KEY`. The `command` is executed directly (`shell: false`), receives the prompt on stdin and must not be a background process. See "Data sent to the model" in `docs/user/maintain.md` for the egress protections: restricted pages are never sent, the prompt and the output are secret-scanned, the state files are `0600`, `BRAINATLAS_OFFLINE=1` skips the model and `maintain --proposals accept` only writes the configured vault.
+
+## Optional capture mode (BA-145)
+
+Version 1 accepts an optional top-level `capture` string with the enum `ask` or `auto`. It is valid in every profile and is not locked. `validateConfig` rejects any other value with an error path of `capture`, and `brainatlas config set capture auto|ask` writes it through `setConfigValue`; `config set capture maybe` fails. `captureMode(config)` exports the effective mode and returns `'auto'` only when `config.capture === 'auto'`; an absent key, an undefined config or an invalid value all mean `'ask'`. `defaultConfig` does not write the key, so an existing configuration file keeps loading, validating and staying byte-identical, with no migration or rewrite; its effective mode is `ask`.
+
+The MCP server reads the effective mode when it starts and puts it in the initialize `instructions`: `ask` tells agents to ask before saving or updating knowledge, `auto` tells them to save verified, reusable findings without asking and then report what they saved, and `readOnly: true` says the knowledge base is read-only and contains neither capture sentence. After changing the key, restart the MCP server so connected agents receive the new instructions. For the Claude Code CLI channel, `brainatlas agent refresh` rewrites the managed instruction block and skill; the `ask` text is unchanged and `auto` selects the auto variants. This key is guidance only: it cannot enforce anything, and the user's own agent instruction files (`CLAUDE.md`, `AGENTS.md`) keep precedence in the clients.

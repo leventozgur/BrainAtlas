@@ -71,6 +71,7 @@ test('doctor omits the missing-index warning while semantic is disabled and stay
     Object.keys(result).sort(),
     [
       'capabilities',
+      'capture',
       'checks',
       'conformance',
       'currentVersion',
@@ -105,6 +106,7 @@ test('doctor keeps the missing-index warning while semantic is enabled and prese
     Object.keys(result).sort(),
     [
       'capabilities',
+      'capture',
       'checks',
       'conformance',
       'currentVersion',
