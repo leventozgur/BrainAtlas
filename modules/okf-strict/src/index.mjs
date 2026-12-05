@@ -210,4 +210,4 @@ export async function activate(ctx) {
   if (!ctx || typeof ctx !== 'object') throw new TypeError('Module activation context is required.');
 }
 
-export const commands = Object.freeze({ check: checkCommand, okf: okfCommand });
+export const commands = Object.freeze({ check: (args, ctx) => checkCommand(ctx, args), okf: okfCommand });
