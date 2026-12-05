@@ -12,8 +12,8 @@
 ## Neden BrainAtlas
 
 - **Kanıt, hatırlama değil.** Getirilen her pasaj wiki'deki bir sayfaya bağlanır; ajan bir anıyı kendi cümleleriyle yeniden üretmek yerine kaynağı gösterir.
-- **Ölçülebilir diller arası retrieval.** Bağımsız semantik holdout v2'de (EmbeddingGemma) Türkçe→İngilizce **0/10'dan 8/10'a**, İngilizce→Türkçe **2/10'dan 8/10'a** yükseldi. Zor yakın konulu negatiflerde iyileşme olmadı (önce ve sonra 2/10 çekimser).
-- **Prompt hook için yeterince hızlı.** Güncel sürümde 1.316 parçalık indeks 137,5 ms yerine **10,4 ms**'de yükleniyor ve semantik adım 267,5 ms'den **137,6 ms**'ye iniyor; 1.000 ms'lik hook süresi içinde.
+- **İsteğe bağlı, ölçülmüş semantik arama.** Full profilde ve semantik arama açıkken (varsayılan kapalı; yerel Ollama) bağımsız holdout v2'de (EmbeddingGemma) Türkçe→İngilizce **0/10'dan 8/10'a**, İngilizce→Türkçe **2/10'dan 8/10'a** yükseldi. Zor yakın konulu negatiflerde iyileşme olmadı (önce ve sonra 2/10 çekimser).
+- **Prompt hook için yeterince hızlı.** Güncel sürümde 1.316 parçalık indeks 137,5 ms yerine **10,4 ms**'de yükleniyor ve semantik adım 267,5 ms'den **137,6 ms**'ye inerek 350 ms'lik hook bütçesine sığıyor.
 - **Yerel öncelikli.** Kasa ve durum verisi makinenizde kalır. Telemetri yoktur ve gizli bilgi filtresi Lite ile Full profillerinde varsayılan olarak açıktır.
 - **Ajanlarınızla çalışır.** Claude Code, VS Code'da GitHub Copilot, Codex CLI, Gemini CLI ve Kiro; her istemcinin desteklediği MCP ve hook'lar üzerinden.
 
@@ -109,11 +109,13 @@ Bkz. [Güvenlik](SECURITY.md), [Sync](docs/user/sync.md) ve [sözleşmeler](docs
 
 ## Güncelleme ve kaldırma
 
-En yeni sürümü bulmak ve indirme, doğrulama ve kurulum komutlarını yazdırmak için `brainatlas update --check` çalıştırın; hiçbir şey indirmez. Doğrulanmış bir arşivden `brainatlas update --from <archive>` ile güncelleyin. Yeni sürüm sağlık kontrolünden geçemezse CLI önceki sürümü geri yükler. Önceki sürüm için `brainatlas rollback`, kurulu belirli bir sürüm için `brainatlas rollback --to VERSION` kullanın. `brainatlas uninstall` yönetilen kurulumu ve adaptör değişikliklerini kaldırır; kasa korunur. Uygulamadan önce desteklenen yerlerde `--plan` çıktısını inceleyin.
+En yeni sürümü bulmak ve indirme, doğrulama ve kurulum komutlarını yazdırmak için `brainatlas update --check` çalıştırın; hiçbir şey indirmez. Doğrulanmış bir arşivden `brainatlas update --from <archive>` ile güncelleyin. Yeni sürüm sağlık kontrolünden geçemezse CLI önceki sürümü geri yükler. Önceki sürüm için `brainatlas rollback`, kurulu belirli bir sürüm için `brainatlas rollback --to VERSION` kullanın.
 
-## Karşılaştırma ve ilgili çalışmalar
+Ajanla güncellemek için [Hızlı başlangıç](#hızlı-başlangıç) bölümündeki mesajı yeniden kullanın; ajan kurulu sürümü algılar, en yeni sürümü denetler ve uygulamadan önce sorar. Kaldırma bilinçli olarak insan tarafından çalıştırılır: ajan talimatları dosya silmeyi yasaklar, bu yüzden `brainatlas uninstall` komutunu kendiniz çalıştırın. Komut yönetilen kurulumu ve adaptör değişikliklerini kaldırır; kasa korunur. Uygulamadan önce desteklenen yerlerde `--plan` çıktısını inceleyin.
 
-BrainAtlas, diğer araçların özellikleri değiştiği ve bağımsız olarak doğrulanmadığı için özellik karşılaştırması yayımlamaz.
+## İlgili çalışmalar ve atıflar
+
+BrainAtlas, diğer araçların özellikleri değiştiği ve bağımsız olarak doğrulanmadığı için özellik karşılaştırması yayımlamaz. Bu bölüm projenin üzerine kurulduğu fikirleri ve kodu kaydeder.
 
 - Andrej Karpathy'nin popülerleştirdiği LLM Wiki yaklaşımı: LLM tarafından bakımı yapılan bir wiki veya not koleksiyonu fikri; bu çalışmadan kod kullanılmamıştır.
 - Microsoft llmwiki core (bu depoda vendor'lanmış, MIT; bkz. [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)).
