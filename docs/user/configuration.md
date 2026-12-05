@@ -50,6 +50,22 @@ For a vault standard key the command writes the standard file and prints that th
 
 `brainatlas config get <key>` shows the effective value. With `--json` a vault standard key also reports its `source`: `standard`, `device` or `default`.
 
+## Feature switches
+
+| Feature | Default | Turn on / off | Details |
+|---|---|---|---|
+| Prompt hook injection | on (`hooks.mode normal`) | `brainatlas config set hooks.mode economic` injects only for question-like prompts or `/sb`, `@sb`; `manual` injects only for `/sb` or `@sb` and also turns off the session-start recap; `normal` restores it | [Agent setup](agents.md) |
+| Progressive disclosure | off (`hooks.disclosure` absent = `full`) | `brainatlas config set hooks.disclosure progressive`; `brainatlas config unset hooks.disclosure` restores `full` | [Retrieval](retrieval.md) |
+| Semantic retrieval (Full, experimental) | off | `brainatlas config set semantic.enabled true` / `false`; needs local Ollama | [Semantic retrieval](semantic.md) |
+| Search scope | `wiki/` when present; root navigation pages excluded | `brainatlas config set retrieval.exclude '["drafts/**"]'`; `[]` excludes nothing; `brainatlas config unset retrieval.exclude` restores the default | [Retrieval](retrieval.md) |
+| MCP write tools | on | `brainatlas config set readOnly true` leaves only the read tools; `false` restores writes | [Contracts](../contracts/) |
+| Shell instead of MCP and hooks | off (default channel is MCP) | `brainatlas init --channel cli` or per agent `--channel claude-code=cli,kiro=mcp`; to change the channel of an installed agent later use `brainatlas agent set <agent> --channel mcp\|cli` | [CLI channel](cli-channel.md) |
+| Add, remove or switch one agent | per `init --agents` | `brainatlas agent list` (shows detected agents); `brainatlas agent add <agent> [--channel mcp\|cli] [--plan]`; `brainatlas agent remove <agent> [--plan]` | [Agent setup](agents.md) |
+| Folder, Git or Dropbox sync (Full, experimental) | off | Configured with `sync.transport`; see the guide before enabling | [Sync](sync.md) |
+| Telemetry and secret filter | telemetry off and locked; secret filter on by default | Telemetry cannot be changed (`E_LOCKED_KEY`). The secret filter is locked on in Lite and Full; only the custom profile may set `safety.secretFilter false`, which lifts only write refusals while output redaction, path deny rules and sync scans stay on | [Security](../../SECURITY.md) |
+
+To stop BrainAtlas completely, run `brainatlas uninstall` (the vault is kept).
+
 ## Capture mode
 
 `capture` decides what BrainAtlas tells connected agents about saving to the knowledge base. `ask` (the default) tells them to ask before saving or updating knowledge. `auto` tells them to save verified, reusable findings without asking and then report what they saved. The key is optional and does not appear in existing configuration files: an absent key means `ask`, and nothing is migrated or rewritten. Invalid values are rejected by validation.
