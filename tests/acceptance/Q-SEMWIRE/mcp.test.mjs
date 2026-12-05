@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, cp, readFile, readdir, rm, symlink, writeFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, cp, readFile, readdir, rm, symlink, writeFile, stat, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { vaultId } from '../../../packages/core/src/paths/index.mjs';
@@ -208,6 +208,16 @@ test('missing and malformed indexes fall back to BM25 and a first miss starts an
     }
   }
   assert.ok(calls > 0, 'the first index miss schedules a background build');
+  for (let i = 0; i < 100; i++) {
+    try {
+      await stat(join(f.stateDir, 'semantic/index.meta.json'));
+      break;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  await unlink(join(f.stateDir, 'semantic/index.bin')).catch(() => {});
+  await unlink(join(f.stateDir, 'semantic/index.meta.json')).catch(() => {});
   await writeFile(join(f.stateDir, 'semantic/index.json'), '{broken');
   const second = payload(await call(client, 'wiki_query', { query: 'needle' }));
   assert.deepEqual(
