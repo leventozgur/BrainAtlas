@@ -36,7 +36,7 @@ flowchart LR
 
 ## Hızlı başlangıç
 
-Gereksinimler: macOS veya Linux, Node.js 20 veya üzeri ve imza doğrulaması için `ssh-keygen`. Semantik arama ayrıca yerel bir [Ollama](https://ollama.com/) kurulumu gerektirir.
+Gereksinimler: macOS veya Linux, Node.js 20 veya üzeri ve imza doğrulaması için `ssh-keygen`. Semantik arama ayrıca yerel bir [Ollama](https://ollama.com/) kurulumu gerektirir; aşağıdaki Lite hızlı başlangıcı Ollama kullanmaz.
 
 ### Yapay zekâ ajanınızla (önerilen)
 
@@ -99,7 +99,7 @@ Adaptörler ajan yapılandırmasını oluşturabilir veya değiştirebilir. Plan
 | Lite | Yalnızca çekirdek; isteğe bağlı modül yok | Gizli bilgi filtresi açık, telemetri kapalı. Başlangıç için önerilir. |
 | Full | Çekirdek ve seçilen sürümde Full için işaretli modüller | Semantik arama, senkronizasyon, makbuzlar ve sıkı metadata kontrollerini ekler. Kullanılabilirlik sürüm içeriğine bağlıdır. |
 
-Semantik arama deneyseldir ve varsayılan olarak kapalıdır; yerel Ollama gerektirir. Klasör senkronizasyonu deneyseldir. Git, Dropbox ve klasör senkronizasyonu, yerel panel (`brainatlas ui`) ve `maintain-schedule` sürümler arasında değişebilir. İsteğe bağlı işlevleri açmadan önce modül durumunu inceleyin; bkz. [Retrieval](docs/user/retrieval.md) ve [Semantik arama](docs/user/semantic.md).
+Semantik arama deneyseldir ve varsayılan olarak kapalıdır; yerel Ollama gerektirir ve Lite'ta yer almaz. Klasör senkronizasyonu deneyseldir. Git, Dropbox ve klasör senkronizasyonu, yerel panel (`brainatlas ui`) ve `maintain-schedule` sürümler arasında değişebilir. İsteğe bağlı işlevleri açmadan önce modül durumunu inceleyin; bkz. [Retrieval](docs/user/retrieval.md) ve [Semantik arama](docs/user/semantic.md).
 
 ## Güvenlik
 

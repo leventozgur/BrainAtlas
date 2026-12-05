@@ -36,7 +36,7 @@ flowchart LR
 
 ## Quickstart
 
-Requirements: macOS or Linux, Node.js 20 or newer, and `ssh-keygen` for signature verification. Semantic retrieval additionally needs a local [Ollama](https://ollama.com/).
+Requirements: macOS or Linux, Node.js 20 or newer, and `ssh-keygen` for signature verification. Semantic retrieval additionally needs a local [Ollama](https://ollama.com/); the Lite Quickstart below does not use it.
 
 ### With your AI agent (recommended)
 
@@ -99,7 +99,7 @@ Adapters can create or modify agent configuration. Inspect the plan and trust re
 | Lite | Core only; no optional modules | Secret filter on, telemetry off. Recommended starting profile. |
 | Full | Core plus the modules marked for Full in the selected release | Adds semantic retrieval, sync, receipts and strict metadata checks. Availability depends on release contents. |
 
-Semantic retrieval is experimental and off by default; it needs a local Ollama. Folder sync is experimental. Git, Dropbox and folder sync, the local panel (`brainatlas ui`) and `maintain-schedule` may change between releases. Review module status before enabling optional functionality; see [Retrieval](docs/user/retrieval.md) and [Semantic retrieval](docs/user/semantic.md).
+Semantic retrieval is experimental and off by default; it needs a local Ollama, and Lite does not include it. Folder sync is experimental. Git, Dropbox and folder sync, the local panel (`brainatlas ui`) and `maintain-schedule` may change between releases. Review module status before enabling optional functionality; see [Retrieval](docs/user/retrieval.md) and [Semantic retrieval](docs/user/semantic.md).
 
 ## Security
 
