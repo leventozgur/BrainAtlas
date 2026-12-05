@@ -117,7 +117,11 @@ test('local semantic index records per-file hashes and reports stale, missing, a
   });
   assert.deepEqual(metric, { indexed: 1, stale: 1, missing: 1, ageSeconds: 5 });
   assert.deepEqual(await fs.readdir(state), ['semantic']);
-  assert.deepEqual(await fs.readdir(path.join(state, 'semantic')), ['index.json']);
+  assert.deepEqual((await fs.readdir(path.join(state, 'semantic'))).sort(), [
+    'index.bin',
+    'index.json',
+    'index.meta.json',
+  ]);
 });
 
 test('semantic index rejects symlink descendants and treats corrupt JSON as a cache miss', async (t) => {
