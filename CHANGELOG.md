@@ -1,8 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-rc.24 — 2026-12-05
 
-Security round after three independent reviews (no version bump; release is a separate decision).
+Semantic index sidecar, update/capture hardening, and the security round after three independent reviews.
+
+### Semantic retrieval
+
+- BA-121: a binary semantic-index sidecar (`index.bin`, Float64 little-endian, plus `index.meta.json`) is written next to the existing `index.json`. `readSemanticIndex` prefers a valid sidecar and falls back to the legacy JSON; vectors, order and ranking are identical. The hook semantic step no longer parses the 21.7 MB JSON on every prompt: live measurement on 1,316 chunks × 768 was 137.5 ms → 10.4 ms for the index read, 267.5 ms → 137.6 ms for the semantic step, and the 350 ms hook budget returned `semantic: used` in 10/10 sample queries. Run the semantic index command once after updating to create the sidecar; without it the legacy JSON path still works.
+
+### Update and capture
+
+- BA-132: a failed update no longer locks retries: the new release folder is removed on a doctor rollback, orphaned release folders are replaced on retry, and the failing doctor checks are named.
+- BA-133: the update health check measures install integrity only (`doctor --health-only`), has a configurable 60 s timeout, and puts the failure reason in the message and `errors.log`.
+- BA-134: no manual steps after update: `update` tightens loose permissions itself (`standard migrate --safe`), hooks tell agents to restart sessions with a stale server, and `E_STALE_SERVER` carries the user sentence.
+- BA-135: every adapter carries the capture rule (`ask`/`auto`); the `capture` setting is available through init/install/config with instruction refresh, and the empty-vault recap reminds the rule.
+- BA-136: plan writes scan only the new text; secret errors name file, line and rule; the scanner ignores backtick-only and boolean values.
+- BA-145 (covers BA-141): optional config key `capture` (`ask` default, `auto`) with `captureMode()`, MCP initialize instructions and a `doctor` field plus warning; the Claude Code adapter text itself comes from BA-135.
+- BA-146: `doctor --json` capture is tested as a subprocess (`ok`, `capture`, exit code).
+- BA-156: `brainatlas check` no longer fails with a TypeError. The OKF command wrapper now follows the CLI module contract `(args, ctx)` while `checkCommand(ctx, args)` and the `okf check` command keep their existing behaviour; a regression test covers both call forms.
+
+### Security round
+
+Security round after three independent reviews.
 
 - BA-137: `update --from` and `update --check --from` accept `--allowed-signers <file>` (it overrides `BRAINATLAS_ALLOWED_SIGNERS` and the installed `allowed_signers`), a missing file fails with `E_ARGUMENT` before anything is installed, and unknown `update` options now fail with `E_ARGUMENT` instead of being ignored. Docs and `help update` list the flag.
 - BA-138: `safety.allow` fingerprints are honoured by every write path (MCP writes and plan writes, sync engine, standard migrate), not only the CLI wiki write.
@@ -11,8 +30,6 @@ Security round after three independent reviews (no version bump; release is a se
 - BA-142: the MCP server version comes from the package; the release signing key procedure is documented.
 - BA-143: pre-registered `poisonInjected` threshold (non-regression ratchet).
 - BA-144: guard, lint and format pass on the rc.23 base (comment guard).
-- BA-145 (covers BA-141): optional config key `capture` (`ask` default, `auto`) with `captureMode()`, MCP initialize instructions and a `doctor` field plus warning; the Claude Code adapter text itself comes from BA-135.
-- BA-146: `doctor --json` capture is tested as a subprocess (`ok`, `capture`, exit code).
 
 ## 0.1.0-rc.23 — 2026-11-30
 
