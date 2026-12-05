@@ -68,16 +68,117 @@ async function stateDirectory(stateDir) {
   await tightenPath(dir, 'dir');
   return dir;
 }
-async function atomicWrite(destination, value) {
+async function atomicWriteRaw(destination, value) {
   const info = await rejectSymlink(destination);
   if (info && !info.isFile())
     throw Object.assign(new Error('Semantic state path is invalid.'), { code: 'E_SEMANTIC_STATE' });
   const temporary = `${destination}.tmp-${process.pid}-${randomUUID()}`;
   try {
-    await writeFile(temporary, `${JSON.stringify(value)}\n`, { mode: 0o600, flag: 'wx' });
+    await writeFile(temporary, value, { mode: 0o600, flag: 'wx' });
     await rename(temporary, destination);
   } finally {
     await unlink(temporary).catch(() => {});
+  }
+}
+async function atomicWrite(destination, value) {
+  await atomicWriteRaw(destination, `${JSON.stringify(value)}\n`);
+}
+const SIDECAR_FORMAT = 'binary-v1';
+const SIDECAR_VECTORS = 'index.bin';
+const SIDECAR_VECTOR_TYPE = 'float64le';
+function sidecarVectors(entries, dims) {
+  const buffer = Buffer.allocUnsafe(entries.length * dims * 8);
+  let offset = 0;
+  for (const entry of entries) {
+    for (let i = 0; i < dims; i++) {
+      buffer.writeDoubleLE(entry.vector[i], offset);
+      offset += 8;
+    }
+  }
+  return buffer;
+}
+async function writeSidecar(dir, index) {
+  const info = await rejectSymlink(path.join(dir, 'index.json'));
+  if (!info?.isFile()) throw Object.assign(new Error('Semantic state path is invalid.'), { code: 'E_SEMANTIC_STATE' });
+  const meta = {
+    format: SIDECAR_FORMAT,
+    version: 1,
+    providerId: index.providerId,
+    providerFingerprint: index.providerFingerprint,
+    preprocessVersion: index.preprocessVersion,
+    dims: index.dims,
+    createdAt: index.createdAt,
+    fileHashes: index.fileHashes,
+    entries: index.entries.map(({ id, path: entryPath, title, headingPath, text }) => ({
+      id,
+      path: entryPath,
+      title,
+      headingPath,
+      text,
+    })),
+    source: { size: info.size, mtimeMs: info.mtimeMs },
+    vectorFile: SIDECAR_VECTORS,
+    vectorType: SIDECAR_VECTOR_TYPE,
+  };
+  await atomicWriteRaw(path.join(dir, SIDECAR_VECTORS), sidecarVectors(index.entries, index.dims));
+  await atomicWriteRaw(path.join(dir, 'index.meta.json'), `${JSON.stringify(meta)}\n`);
+}
+const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+async function readSidecar(dir, indexInfo) {
+  try {
+    const metaFile = path.join(dir, 'index.meta.json');
+    const vectorFile = path.join(dir, SIDECAR_VECTORS);
+    if (!(await rejectSymlink(metaFile))?.isFile() || !(await rejectSymlink(vectorFile))?.isFile()) return null;
+    const meta = JSON.parse(await readFile(metaFile, 'utf8'));
+    const stored = meta?.entries;
+    if (
+      meta?.version !== 1 ||
+      meta.format !== SIDECAR_FORMAT ||
+      meta.vectorFile !== SIDECAR_VECTORS ||
+      meta.vectorType !== SIDECAR_VECTOR_TYPE ||
+      !Number.isInteger(meta.dims) ||
+      meta.dims < 1 ||
+      typeof meta.createdAt !== 'string' ||
+      !isRecord(meta.fileHashes) ||
+      !(meta.providerFingerprint === null || typeof meta.providerFingerprint === 'string') ||
+      !isRecord(meta.source) ||
+      meta.source.size !== indexInfo.size ||
+      meta.source.mtimeMs !== indexInfo.mtimeMs ||
+      !Array.isArray(stored) ||
+      stored.some(
+        (entry) =>
+          !isRecord(entry) ||
+          typeof entry.path !== 'string' ||
+          typeof entry.text !== 'string' ||
+          !Object.hasOwn(meta.fileHashes, entry.path)
+      )
+    )
+      return null;
+    const buffer = await readFile(vectorFile);
+    if (buffer.byteLength !== stored.length * meta.dims * 8) return null;
+    const entries = [];
+    for (const [i, entry] of stored.entries()) {
+      const vector = new Array(meta.dims);
+      const base = i * meta.dims * 8;
+      for (let j = 0; j < meta.dims; j++) {
+        const value = buffer.readDoubleLE(base + j * 8);
+        if (!Number.isFinite(value)) return null;
+        vector[j] = value;
+      }
+      entries.push({ ...entry, vector });
+    }
+    return {
+      version: meta.version,
+      providerId: meta.providerId,
+      providerFingerprint: meta.providerFingerprint,
+      preprocessVersion: meta.preprocessVersion,
+      dims: meta.dims,
+      createdAt: meta.createdAt,
+      fileHashes: meta.fileHashes,
+      entries,
+    };
+  } catch {
+    return null;
   }
 }
 export async function readPartialIndex(stateDir, provider) {
@@ -310,6 +411,7 @@ async function updateIndex({
         entries: [...retained, ...chunks.map((chunk, i) => ({ ...chunk, vector: vectors[i] }))],
       };
       await atomicWrite(path.join(dir, 'index.json'), index);
+      await writeSidecar(dir, index).catch(() => {});
       await rejectSymlink(partialPath);
       await unlink(partialPath).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
@@ -332,6 +434,10 @@ export async function readSemanticIndex(stateDir) {
     const indexPath = path.join(semanticDir, 'index.json');
     const indexInfo = await rejectSymlink(indexPath);
     if (indexInfo && !indexInfo.isFile()) return null;
+    if (indexInfo) {
+      const sidecar = await readSidecar(semanticDir, indexInfo);
+      if (sidecar) return sidecar;
+    }
     const parsed = JSON.parse(await readFile(indexPath, 'utf8'));
     if (
       parsed?.version !== 1 ||

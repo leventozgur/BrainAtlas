@@ -139,3 +139,13 @@ test('generic okf command returns JSON findings and an error exit code', async (
   const output = JSON.parse(result.output);
   assert.ok(output.findings.some((item) => item.path === 'wiki/bad.md' && item.rule === 'confirmed.unverified'));
 });
+
+test('command dispatcher calls check with (args, ctx)', async (t) => {
+  const dir = await vault(t);
+  await page(dir, 'bad.md', 'generated: "2026-01-01"\nstatus: confirmed\nsources: []\nverified: []\nstale_after: P2W');
+  const ctx = { vaultDir: dir };
+  const args = ['--strict', '--json'];
+  assert.deepEqual(await commands.check(args, ctx), await checkCommand(ctx, args));
+  await assert.rejects(commands.check('--strict', ctx), TypeError);
+  await assert.rejects(commands.check(args, {}), TypeError);
+});

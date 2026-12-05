@@ -86,7 +86,11 @@ test('fast provider: index.json is byte-identical to the hand-built golden file 
   assert.equal(normalizedIndexText(actual), goldenText());
   assert.match(JSON.parse(actual).createdAt, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/u);
   assert.deepEqual(sizes, [5], 'five chunks, one group, same request shape as before');
-  assert.deepEqual((await readdir(w.semanticDir)).sort(), ['index.json'], 'no partial or lock left behind');
+  assert.deepEqual(
+    (await readdir(w.semanticDir)).sort(),
+    ['index.bin', 'index.json', 'index.meta.json'],
+    'no partial or lock left behind'
+  );
 });
 
 test('forced rebuild and a second run over unchanged files give the same golden bytes', async (t) => {
