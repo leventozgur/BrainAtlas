@@ -80,9 +80,9 @@ function categories(text, language) {
           /Çevrimiçi/i,
           /Çevrimdışı/i,
           /güvenlik/i,
-          /Karşılaştırma/i,
+          /lgili çalışmalar/i,
         ]
-      : [/Profiles/i, /Supported agents/i, /Quickstart/i, /Online/i, /Offline/i, /security/i, /Comparison/i];
+      : [/Profiles/i, /Supported agents/i, /Quickstart/i, /Online/i, /Offline/i, /security/i, /Related work/i];
   return patterns.map((p) => p.test(headings));
 }
 test('command parser accepts known commands and rejects invented commands', () => {
@@ -180,7 +180,7 @@ test('experimental and unverified integration limitations are disclosed in both 
     assert(!patterns.every((p) => p.test('unqualified claims')));
   }
 });
-test('comparison sections keep claims sourced and cite related work', () => {
+test('related-work sections keep claims sourced and cite related work', () => {
   const forbidden = [
     'verify before publishing',
     'verify current',

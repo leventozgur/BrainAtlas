@@ -12,8 +12,8 @@ English | [Türkçe](README.tr.md)
 ## Why BrainAtlas
 
 - **Evidence, not recall.** Every retrieved excerpt links back to a page in the wiki, so the agent can cite the source instead of paraphrasing a memory.
-- **Cross-language retrieval that measurably works.** On the independent semantic holdout v2 (EmbeddingGemma), Turkish→English rose from **0/10 to 8/10** and English→Turkish from **2/10 to 8/10**. Hard near-topic negatives did not improve (2/10 abstained before and after).
-- **Fast enough for a prompt hook.** In the current release a 1,316-chunk index loads in **10.4 ms** instead of 137.5 ms, and the semantic step drops from 267.5 ms to **137.6 ms**, under a 1,000 ms hook deadline.
+- **Optional semantic retrieval, measured.** With the Full profile and semantic retrieval enabled (off by default; local Ollama), Turkish→English rose from **0/10 to 8/10** and English→Turkish from **2/10 to 8/10** on the independent holdout v2 (EmbeddingGemma). Hard near-topic negatives did not improve (2/10 abstained before and after).
+- **Fast enough for a prompt hook.** In the current release a 1,316-chunk index loads in **10.4 ms** instead of 137.5 ms, and the semantic step drops from 267.5 ms to **137.6 ms**, fitting its 350 ms hook budget.
 - **Local-first.** Vault and state stay on your machine. There is no telemetry, and the secret filter is on by default in the Lite and Full profiles.
 - **Works with your agents.** Claude Code, GitHub Copilot in VS Code, Codex CLI, Gemini CLI and Kiro, through MCP and the hooks each client supports.
 
@@ -36,7 +36,7 @@ flowchart LR
 
 ## Quickstart
 
-Requirements: macOS or Linux, Node.js 20 or newer, and `ssh-keygen` for signature verification. Semantic retrieval additionally needs a local [Ollama](https://ollama.com/).
+Requirements: macOS or Linux, Node.js 20 or newer, and `ssh-keygen` for signature verification. Semantic retrieval additionally needs a local [Ollama](https://ollama.com/); the Lite Quickstart below does not use it.
 
 ### With your AI agent (recommended)
 
@@ -99,7 +99,7 @@ Adapters can create or modify agent configuration. Inspect the plan and trust re
 | Lite | Core only; no optional modules | Secret filter on, telemetry off. Recommended starting profile. |
 | Full | Core plus the modules marked for Full in the selected release | Adds semantic retrieval, sync, receipts and strict metadata checks. Availability depends on release contents. |
 
-Semantic retrieval is experimental and off by default; it needs a local Ollama. Folder sync is experimental. Git, Dropbox and folder sync, the local panel (`brainatlas ui`) and `maintain-schedule` may change between releases. Review module status before enabling optional functionality; see [Retrieval](docs/user/retrieval.md) and [Semantic retrieval](docs/user/semantic.md).
+Semantic retrieval is experimental and off by default; it needs a local Ollama, and Lite does not include it. Folder sync is experimental. Git, Dropbox and folder sync, the local panel (`brainatlas ui`) and `maintain-schedule` may change between releases. Review module status before enabling optional functionality; see [Retrieval](docs/user/retrieval.md) and [Semantic retrieval](docs/user/semantic.md).
 
 ## Security
 
@@ -109,11 +109,13 @@ See [Security](SECURITY.md), [Sync](docs/user/sync.md) and the [contracts](docs/
 
 ## Updating and uninstalling
 
-Run `brainatlas update --check` to find the newest release and print the download, verify and install commands; it downloads nothing. Install an update from a verified archive with `brainatlas update --from <archive>`. If the new release fails its health check, the CLI restores the prior release. Use `brainatlas rollback` for the prior release, or `brainatlas rollback --to VERSION` for a specific installed version. `brainatlas uninstall` removes the managed installation and adapter changes; the vault is preserved. Review `--plan` output where supported before applying changes.
+Run `brainatlas update --check` to find the newest release and print the download, verify and install commands; it downloads nothing. Install an update from a verified archive with `brainatlas update --from <archive>`. If the new release fails its health check, the CLI restores the prior release. Use `brainatlas rollback` for the prior release, or `brainatlas rollback --to VERSION` for a specific installed version.
 
-## Comparison and related work
+To update with an AI agent, reuse the message in [Quickstart](#with-your-ai-agent-recommended); the agent detects the installed release, checks the newest release and asks before applying changes. Uninstall is deliberately human-run: the agent instructions forbid deleting files, so run `brainatlas uninstall` yourself. It removes the managed installation and adapter changes; the vault is preserved. Review `--plan` output where supported before applying changes.
 
-BrainAtlas does not publish feature comparisons with other tools because their features change and were not independently verified.
+## Related work and credits
+
+BrainAtlas does not publish feature comparisons with other tools because their features change and were not independently verified. This section records the ideas and code the project builds on.
 
 - The LLM Wiki pattern popularised by Andrej Karpathy: the idea of an LLM-maintained wiki or note collection, with no code from that work used here.
 - Microsoft llmwiki core (vendored in this repository, MIT; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)).
